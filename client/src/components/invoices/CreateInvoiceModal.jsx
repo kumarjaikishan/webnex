@@ -6,8 +6,7 @@ import { toast } from "sonner";
 import InvoiceFormLineItems from "./InvoiceFormLineItems.jsx";
 import InvoiceFormPaymentSection from "./InvoiceFormPaymentSection.jsx";
 
-const DEFAULT_INVOICE_NOTES = `Thank you for partnering with Webnex Labs!
-Payment is due within 14 days via Bank Transfer or UPI.
+const DEFAULT_INVOICE_NOTES = `Payment is due within 14 days via Bank Transfer (IMPS/NEFT) or UPI.
 Please share payment confirmation / UTR reference after settlement.`;
 
 export default function CreateInvoiceModal({
@@ -25,6 +24,7 @@ export default function CreateInvoiceModal({
   const [clientName, setClientName] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [projectTitle, setProjectTitle] = useState("");
+  const [showProjectTitle, setShowProjectTitle] = useState(true);
   const [issueDate, setIssueDate] = useState(todayStr);
   const [dueDate, setDueDate] = useState("");
   const [taxPercent, setTaxPercent] = useState(0);
@@ -75,6 +75,7 @@ export default function CreateInvoiceModal({
         setSelectedClientId("");
       }
       setProjectTitle(editingInvoice.projectTitle || "");
+      setShowProjectTitle(editingInvoice.showProjectTitle !== false);
       setIssueDate(editingInvoice.issueDate || todayStr);
       setDueDate(editingInvoice.dueDate || "");
       setTaxPercent(editingInvoice.taxPercent || 0);
@@ -151,6 +152,7 @@ export default function CreateInvoiceModal({
     setClientName("");
     setClientEmail("");
     setProjectTitle("");
+    setShowProjectTitle(true);
     setIssueDate(todayStr);
     setTaxPercent(0);
     setDueDate("");
@@ -199,6 +201,7 @@ export default function CreateInvoiceModal({
         clientName,
         clientEmail,
         projectTitle,
+        showProjectTitle,
         items: itemList,
         subtotal,
         totalAmount,
@@ -208,7 +211,7 @@ export default function CreateInvoiceModal({
         notes,
         paymentDetails: showPaymentDetails
           ? {
-              beneficiaryName: beneficiaryName || defaultPaymentDetails.beneficiaryName || "Jai Kishan Kumar (Webnex Labs)",
+              beneficiaryName: beneficiaryName || defaultPaymentDetails.beneficiaryName || "Jai Kishan Kumar",
               upiId: upiId || defaultPaymentDetails.upiId || "8210539367@jio",
               bankName: bankName || defaultPaymentDetails.bankName || "Jio Payment Bank",
               accountNumber: accountNumber || defaultPaymentDetails.accountNumber || "8210539367",
@@ -384,13 +387,26 @@ export default function CreateInvoiceModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-mono text-mist uppercase mb-1">Project Title</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-mono text-mist uppercase">Project Title</label>
+                <label className="flex items-center gap-1.5 text-[11px] font-mono text-mist hover:text-paper cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showProjectTitle}
+                    onChange={(e) => setShowProjectTitle(e.target.checked)}
+                    className="rounded accent-cyan cursor-pointer"
+                  />
+                  <span>Show in header</span>
+                </label>
+              </div>
               <input
                 type="text"
-                placeholder="Full-Stack Web App Rebuild"
+                placeholder={showProjectTitle ? "Full-Stack Web App Rebuild" : "Hidden from invoice header"}
                 value={projectTitle}
                 onChange={(e) => setProjectTitle(e.target.value)}
-                className="w-full rounded-xl bg-void border border-edge px-3 py-2 text-sm focus-ring outline-none text-paper"
+                className={`w-full rounded-xl bg-void border border-edge px-3 py-2 text-sm focus-ring outline-none text-paper transition ${
+                  !showProjectTitle ? "opacity-50" : ""
+                }`}
               />
             </div>
             <div className="grid grid-cols-2 gap-2">

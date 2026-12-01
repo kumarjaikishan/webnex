@@ -59,19 +59,7 @@ All Client proprietary logic, customer databases, and commercial data shall rema
 ---
 
 ## 7. Governing Law & Dispute Resolution
-This agreement is executed and governed under the laws of the Republic of India.
-
----
-
-## Signatures & Execution
-
-For Client:
-Authorized Signature: _______________________      Date: _________
-Name & Designation: [Client Name]
-
-For Webnex Labs:
-Authorized Signature: _______________________      Date: _________
-Jai Kishan Kumar (Founder & Lead Developer, Webnex Labs)`;
+This agreement is executed and governed under the laws of the Republic of India.`;
 
 export default function Contracts() {
   const confirm = useConfirm();

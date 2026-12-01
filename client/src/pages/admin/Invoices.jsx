@@ -41,7 +41,7 @@ export default function Invoices() {
   const [searchQuery, setSearchQuery] = useState("");
 
   const [defaultPaymentDetails, setDefaultPaymentDetails] = useState({
-    beneficiaryName: "Jai Kishan Kumar (Webnex Labs)",
+    beneficiaryName: "Jai Kishan Kumar",
     upiId: "8210539367@jio",
     bankName: "Jio Payment Bank",
     accountNumber: "8210539367",

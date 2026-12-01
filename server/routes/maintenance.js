@@ -100,7 +100,7 @@ export function generateInvoiceForPlan(plan, force = false, customOptions = {}) 
     issueDate: issueDate,
     dueDate: invoiceDueDate,
     status: "Pending",
-    notes: `Recurring maintenance invoice for ${formattedPeriodName}. Payment due upon receipt. Thank you for choosing Webnex Labs!`,
+    notes: `Thank you for your continued partnership with Webnex Labs! We appreciate the opportunity to keep your digital systems running smoothly for ${formattedPeriodName}.\n\n• Retainer payment is kindly due upon receipt via Bank Transfer (IMPS/NEFT) or UPI.\n• Please share your payment confirmation / UTR reference once settled.`,
     isMaintenance: true,
     maintenancePlanId: plan.id,
     periodMonth: targetPeriodMonth,

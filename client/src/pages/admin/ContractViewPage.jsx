@@ -177,7 +177,7 @@ export default function ContractViewPage() {
         notes="Legally binding Software Development & Maintenance Agreement executed via Webnex Labs CRM."
       >
         <div className="font-mono text-xs text-gray-900 whitespace-pre-wrap leading-relaxed py-2">
-          {contract.terms || contract.scope || DEFAULT_AGREEMENT_TERMS}
+          {(contract.terms || contract.scope || DEFAULT_AGREEMENT_TERMS).replace(/\n*-{3,}\s*\n*##\s*Signatures\s*&\s*Execution[\s\S]*$/i, "").replace(/\n*##\s*Signatures\s*&\s*Execution[\s\S]*$/i, "").trim()}
         </div>
       </DocumentCard>
     </div>

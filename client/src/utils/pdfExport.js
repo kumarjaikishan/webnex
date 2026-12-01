@@ -66,7 +66,66 @@ export async function downloadElementAsPdf(element, filename = "Webnex_Labs_Invo
     throw new Error("Target element not found for PDF export");
   }
 
-  // 1. Calculate dimensions without altering live DOM
+  await waitForImages(element);
+
+  // Standard A4 dimensions in mm
+  const pdfWidth = 210;
+  const pdfHeight = 297;
+
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "mm",
+    format: "a4",
+    compress: true,
+  });
+
+  // Check if DocumentCard rendered discrete A4 page sheets (.a4-page-sheet)
+  const pageSheets = Array.from(element.querySelectorAll(".a4-page-sheet"));
+  if (pageSheets.length > 0) {
+    for (let i = 0; i < pageSheets.length; i++) {
+      const sheet = pageSheets[i];
+      const w = sheet.offsetWidth || 794;
+      const h = sheet.offsetHeight || Math.round(w * (297 / 210));
+      let pageImg = null;
+      try {
+        pageImg = await htmlToImage.toPng(sheet, {
+          pixelRatio: 2.5,
+          backgroundColor: "#ffffff",
+          cacheBust: false,
+          width: w,
+          height: h,
+          style: {
+            margin: "0px",
+            borderRadius: "0px",
+            boxShadow: "none",
+            transform: "none",
+            width: `${w}px`,
+            height: `${h}px`,
+          },
+          filter: (node) => !(node.classList && node.classList.contains("no-print")),
+        });
+      } catch (err) {
+        await ensureHtml2Canvas();
+        const canvas = await window.html2canvas(sheet, {
+          scale: 2.5,
+          useCORS: true,
+          allowTaint: true,
+          logging: false,
+          backgroundColor: "#ffffff",
+          width: w,
+          height: h,
+        });
+        pageImg = canvas.toDataURL("image/png");
+      }
+      if (i > 0) doc.addPage();
+      doc.addImage(pageImg, "PNG", 0, 0, pdfWidth, pdfHeight, undefined, "FAST");
+    }
+    const safeFilename = filename.endsWith(".pdf") ? filename : `${filename}.pdf`;
+    doc.save(safeFilename);
+    return;
+  }
+
+  // Fallback legacy single-container capture
   const targetWidth = element.offsetWidth || 800;
   const a4Ratio = 297 / 210;
   const singlePageA4Height = Math.round(targetWidth * a4Ratio);
@@ -74,8 +133,6 @@ export async function downloadElementAsPdf(element, filename = "Webnex_Labs_Invo
   const naturalHeight = element.scrollHeight || element.offsetHeight;
   const numPages = Math.max(1, Math.ceil(naturalHeight / singlePageA4Height));
   const fullTargetHeight = numPages * singlePageA4Height;
-
-  await waitForImages(element);
 
   let imgData = null;
   let imgWidth = 0;
@@ -185,17 +242,6 @@ export async function downloadElementAsPdf(element, filename = "Webnex_Labs_Invo
     throw new Error("Failed to render document image for PDF generation");
   }
 
-  // Standard A4 dimensions in mm
-  const pdfWidth = 210;
-  const pdfHeight = 297;
-
-  const doc = new jsPDF({
-    orientation: "portrait",
-    unit: "mm",
-    format: "a4",
-    compress: true,
-  });
-
   if (numPages === 1) {
     // 100% full-bleed A4 sheet (0 margin, header at y=0, footer at y=297)
     doc.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight, undefined, "FAST");
@@ -204,6 +250,14 @@ export async function downloadElementAsPdf(element, filename = "Webnex_Labs_Invo
       if (p > 0) doc.addPage();
       const yOffset = -p * pdfHeight;
       doc.addImage(imgData, "PNG", 0, yOffset, pdfWidth, numPages * pdfHeight, undefined, "FAST");
+
+      // Stamp accurate Page X of Y on the bottom-left golden band for multi-page PDFs
+      doc.setFillColor(245, 184, 66);
+      doc.rect(0, pdfHeight - 8.5, 92, 8.5, "F");
+      doc.setTextColor(15, 23, 42);
+      doc.setFont("courier", "bold");
+      doc.setFontSize(8.5);
+      doc.text(`Page ${p + 1} of ${numPages}`, 13, pdfHeight - 2.8);
     }
   }
 

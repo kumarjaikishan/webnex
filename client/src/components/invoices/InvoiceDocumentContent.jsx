@@ -1,6 +1,5 @@
 import React, { forwardRef } from "react";
 import DocumentCard from "../DocumentCard.jsx";
-import { CheckCircle } from "lucide-react";
 
 export function getUpiQrUrl(upiId, payeeName, amount, invoiceNumber) {
   if (!upiId) return "";
@@ -25,7 +24,7 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
   if (!invoice) return null;
 
   const pd = invoice.paymentDetails || bankSettings || {
-    beneficiaryName: "Jai Kishan Kumar (Webnex Labs)",
+    beneficiaryName: "Jai Kishan Kumar",
     upiId: "8210539367@jio",
     bankName: "Jio Payment Bank",
     accountNumber: "8210539367",
@@ -36,6 +35,11 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
   const rawRemaining = Number(invoice.balanceDue ?? (invoice.totalAmount - (invoice.amountPaid || 0) - discountAmount));
   const remainingDue = Math.max(0, rawRemaining);
   const isFullySettled = invoice.status === "Paid" || remainingDue === 0;
+  const displayNotes =
+    invoice.notes?.trim() ||
+    (isFullySettled
+      ? "Payment has been received in full. Receipt recorded for your records."
+      : "Payment is due within 14 days via Bank Transfer (IMPS/NEFT) or UPI.\nPlease share payment confirmation / UTR reference after settlement.");
 
   return (
     <DocumentCard
@@ -48,9 +52,9 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
       secondaryDateLabel="Due Date"
       clientName={invoice.clientName}
       clientEmail={invoice.clientEmail}
-      projectTitle={invoice.projectTitle}
+      projectTitle={invoice.showProjectTitle === false ? "" : invoice.projectTitle}
       status={invoice.status}
-      notes={invoice.notes}
+      notes={displayNotes}
       isPage={isPage}
       showCardActions={showCardActions}
     >
@@ -79,8 +83,8 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
                 it.subDescription !== undefined
                   ? it.subDescription
                   : it.subtitle !== undefined
-                  ? it.subtitle
-                  : "Bespoke software engineering & digital implementation";
+                    ? it.subtitle
+                    : "Bespoke software engineering & digital implementation";
               return (
                 <tr key={idx} className={idx % 2 === 1 ? "bg-gray-50/60" : "bg-white"}>
                   <td className="py-3 px-4 text-gray-900 font-medium">
@@ -118,22 +122,24 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
         </div>
 
         <div className="w-full sm:w-80 text-right text-xs">
-          <div className="space-y-1.5 pb-2">
-            <div className="flex justify-between px-2">
-              <span className="font-mono text-gray-500">Sub Total</span>
-              <span className="font-mono font-semibold text-gray-900">
-                ₹{invoice.subtotal?.toLocaleString()}
-              </span>
-            </div>
-            {invoice.taxPercent > 0 && (
+          {(invoice.taxPercent > 0 || (invoice.items?.length || 0) > 1) && (
+            <div className="space-y-1.5 pb-2">
               <div className="flex justify-between px-2">
-                <span className="font-mono text-gray-500">Tax Vat ({invoice.taxPercent}%)</span>
+                <span className="font-mono text-gray-500">Sub Total</span>
                 <span className="font-mono font-semibold text-gray-900">
-                  ₹{(invoice.subtotal * (invoice.taxPercent / 100)).toLocaleString()}
+                  ₹{invoice.subtotal?.toLocaleString()}
                 </span>
               </div>
-            )}
-          </div>
+              {invoice.taxPercent > 0 && (
+                <div className="flex justify-between px-2">
+                  <span className="font-mono text-gray-500">Tax Vat ({invoice.taxPercent}%)</span>
+                  <span className="font-mono font-semibold text-gray-900">
+                    ₹{(invoice.subtotal * (invoice.taxPercent / 100)).toLocaleString()}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Golden Yellow Grand Total Banner */}
           <div
@@ -159,7 +165,11 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
                 alignItems: "center",
               }}
             >
-              GRAND TOTAL
+              {isFullySettled
+                ? "TOTAL PAID"
+                : invoice.status === "Partially Paid"
+                ? "TOTAL AMOUNT"
+                : "TOTAL DUE"}
             </span>
             <span
               className="text-base text-gray-950 font-black"
@@ -175,41 +185,44 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
           </div>
 
           {/* Settlement Concession, Payments Received & Remaining Balance breakdown */}
-          <div className="space-y-1.5 pt-3 border-t border-gray-200 mt-2">
-            {Number(invoice.discount) > 0 && (
-              <div className="flex justify-between px-2 text-xs font-mono">
-                <span className="text-gray-600">
-                  Settlement Concession / Off
-                  {invoice.discountReason ? ` (${invoice.discountReason})` : ""}
+          {(isFullySettled || Number(invoice.amountPaid) > 0 || Number(invoice.discount) > 0 || (invoice.payments && invoice.payments.length > 0)) && (
+            <div className="space-y-1.5 pt-3 border-t border-gray-200 mt-2">
+              {Number(invoice.discount) > 0 && (
+                <div className="flex justify-between px-2 text-xs font-mono">
+                  <span className="text-gray-600">
+                    Settlement Concession / Off
+                    {invoice.discountReason ? ` (${invoice.discountReason})` : ""}
+                  </span>
+                  <span className="font-semibold text-cyan-700">
+                    -₹{Number(invoice.discount).toLocaleString()}
+                  </span>
+                </div>
+              )}
+
+              {((!isFullySettled && Number(invoice.amountPaid) > 0) ||
+                (invoice.payments && invoice.payments.length > 1) ||
+                (isFullySettled && Number(invoice.discount) > 0 && Number(invoice.amountPaid) > 0)) && (
+                <div className="flex justify-between px-2 text-xs font-mono">
+                  <span className="text-gray-600">
+                    Amount Received ({invoice.payments?.length || 1} payment{(invoice.payments?.length || 1) === 1 ? "" : "s"})
+                  </span>
+                  <span className="font-semibold text-emerald-700">
+                    ₹{Number(invoice.amountPaid || 0).toLocaleString()}
+                  </span>
+                </div>
+              )}
+
+              <div className={`flex justify-between px-2 pt-2 border-t border-dashed border-gray-300 font-mono font-bold text-xs ${isFullySettled ? "text-emerald-700" : "text-amber-700"
+                }`}>
+                <span className="uppercase tracking-wider">
+                  {isFullySettled ? "Balance Due" : "Remaining Balance Due"}
                 </span>
-                <span className="font-semibold text-cyan-700">
-                  -₹{Number(invoice.discount).toLocaleString()}
+                <span className="text-sm">
+                  {isFullySettled ? "₹0.00" : `₹${remainingDue.toLocaleString()}`}
                 </span>
               </div>
-            )}
-
-            {(Number(invoice.amountPaid) > 0 || (invoice.payments && invoice.payments.length > 0)) && (
-              <div className="flex justify-between px-2 text-xs font-mono">
-                <span className="text-gray-600">
-                  Amount Received ({invoice.payments?.length || 1} payment{(invoice.payments?.length || 1) === 1 ? "" : "s"})
-                </span>
-                <span className="font-semibold text-emerald-700">
-                  ₹{Number(invoice.amountPaid || 0).toLocaleString()}
-                </span>
-              </div>
-            )}
-
-            <div className={`flex justify-between px-2 pt-2 border-t border-dashed border-gray-300 font-mono font-bold text-xs ${
-              isFullySettled ? "text-emerald-700" : "text-amber-700"
-            }`}>
-              <span className="uppercase tracking-wider">
-                {isFullySettled ? "Balance Due" : "Remaining Balance Due"}
-              </span>
-              <span className="text-sm">
-                {isFullySettled ? "₹0.00 (PAID IN FULL)" : `₹${remainingDue.toLocaleString()}`}
-              </span>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -268,24 +281,26 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
             <table className="font-mono text-[11px] text-gray-700 w-full max-w-sm">
               <tbody>
                 <tr>
-                  <td className="text-gray-900 font-semibold py-0.5 pr-2 whitespace-nowrap">A/c Holder</td>
-                  <td className="text-gray-500 px-1">:</td>
-                  <td className="text-gray-900 font-medium py-0.5">{pd.beneficiaryName}</td>
-                </tr>
-                <tr>
                   <td className="text-gray-900 font-semibold py-0.5 pr-2 whitespace-nowrap">Bank</td>
                   <td className="text-gray-500 px-1">:</td>
                   <td className="text-gray-900 font-medium py-0.5">{pd.bankName}</td>
                 </tr>
                 <tr>
+                  <td className="text-gray-900 font-semibold py-0.5 pr-2 whitespace-nowrap">A/c Holder</td>
+                  <td className="text-gray-500 px-1">:</td>
+                  <td className="text-gray-900 font-medium py-0.5">
+                    {(pd.beneficiaryName || "Jai Kishan Kumar").replace(/\s*\(Webnex\s+Labs?\)/i, "").trim()}
+                  </td>
+                </tr>
+                <tr>
                   <td className="text-gray-900 font-semibold py-0.5 pr-2 whitespace-nowrap">A/c No.</td>
                   <td className="text-gray-500 px-1">:</td>
-                  <td className="text-gray-900 font-medium py-0.5">{pd.accountNumber}</td>
+                  <td className="text-gray-900 font-bold tracking-[0.5px] py-0.5">{pd.accountNumber}</td>
                 </tr>
                 <tr>
                   <td className="text-gray-900 font-semibold py-0.5 pr-2 whitespace-nowrap">IFSC</td>
                   <td className="text-gray-500 px-1">:</td>
-                  <td className="text-gray-900 font-medium py-0.5">{pd.ifscCode}</td>
+                  <td className="text-gray-900 font-normal uppercase py-0.5">{pd.ifscCode}</td>
                 </tr>
                 {pd.upiId && (
                   <tr>
@@ -300,25 +315,8 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
             </table>
           </div>
 
-          {/* UPI QR Code Container or PAID IN FULL Stamp */}
-          {isFullySettled ? (
-            <div className="flex flex-col items-center justify-center text-center bg-emerald-50/80 p-4 rounded-2xl shadow-sm border border-emerald-300 shrink-0 w-[190px] h-[190px]">
-              <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-2 shadow-inner">
-                <CheckCircle size={28} />
-              </div>
-              <span className="font-mono text-xs text-emerald-900 font-black tracking-wider uppercase">
-                PAID IN FULL
-              </span>
-              <span className="font-mono text-[11px] text-emerald-700 font-bold mt-1">
-                ₹{Number(invoice.totalAmount).toLocaleString()} Settled
-              </span>
-              {Number(invoice.discount) > 0 && (
-                <span className="font-mono text-[9px] text-cyan-800 mt-1">
-                  (₹{Number(invoice.discount).toLocaleString()} concession discount)
-                </span>
-              )}
-            </div>
-          ) : pd.upiId ? (
+          {/* UPI QR Code Container (hidden when paid in full) */}
+          {!isFullySettled && pd.upiId ? (
             <div className="flex flex-col items-center text-center bg-white p-3 rounded-2xl shadow-md border border-gray-200 shrink-0 max-w-[190px]">
               <div className="relative">
                 <img

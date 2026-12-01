@@ -92,6 +92,7 @@ router.post("/", requireAuth, requireAdmin, (req, res) => {
     clientName,
     clientEmail,
     projectTitle,
+    showProjectTitle,
     items,
     taxPercent,
     issueDate,
@@ -125,7 +126,8 @@ router.post("/", requireAuth, requireAdmin, (req, res) => {
     clientCompany: clientCompany || "",
     clientName,
     clientEmail,
-    projectTitle: projectTitle || "Web Development & Services",
+    projectTitle: projectTitle || "",
+    showProjectTitle: showProjectTitle !== false,
     items: itemList,
     taxPercent: taxRate,
     subtotal,
@@ -138,7 +140,9 @@ router.post("/", requireAuth, requireAdmin, (req, res) => {
     issueDate: issueDate || new Date().toISOString().split("T")[0],
     dueDate: dueDate || new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
     status: status || (initialBalance <= 0 ? "Paid" : "Pending"),
-    notes: notes || "Thank you for choosing Webnex Labs!",
+    notes:
+      notes ||
+      "Payment is due within 14 days via Bank Transfer (IMPS/NEFT) or UPI.\nPlease share payment confirmation / UTR reference after settlement.",
     paymentDetails: paymentDetails || null,
     createdAt: new Date().toISOString(),
   };

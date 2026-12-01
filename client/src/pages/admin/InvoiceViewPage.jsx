@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { Landmark, Edit2, CreditCard, CheckCircle, ArrowLeft, Printer, Download } from "lucide-react";
+import { Landmark, Edit2, CreditCard, ArrowLeft, Printer, Download } from "lucide-react";
 import api from "../../api/client.js";
 import DocumentCard from "../../components/DocumentCard.jsx";
 import GearboxLoader from "../../components/GearboxLoader.jsx";
@@ -19,7 +19,7 @@ export default function InvoiceViewPage() {
 
   // Bank & settlement details fallback from settings
   const [bankSettings, setBankSettings] = useState({
-    beneficiaryName: "Jai Kishan Kumar (Webnex Labs)",
+    beneficiaryName: "Jai Kishan Kumar",
     upiId: "8210539367@fam",
     bankName: "State Bank of India",
     accountNumber: "39001234567",
@@ -50,7 +50,7 @@ export default function InvoiceViewPage() {
         if (res.data) {
           const pd = res.data.paymentDetails || {};
           setBankSettings({
-            beneficiaryName: pd.beneficiaryName || res.data.paymentBeneficiary || res.data.soleProprietorName || "Jai Kishan Kumar (Webnex Labs)",
+            beneficiaryName: pd.beneficiaryName || res.data.paymentBeneficiary || res.data.soleProprietorName || "Jai Kishan Kumar",
             upiId: pd.upiId || res.data.paymentUpiId || "8210539367@fam",
             bankName: pd.bankName || res.data.paymentBankName || "State Bank of India",
             accountNumber: pd.accountNumber || res.data.paymentAccountNumber || "39001234567",
@@ -58,7 +58,7 @@ export default function InvoiceViewPage() {
           });
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [id]);
 
   const getUpiQrUrl = (upiIdVal, nameVal, amountVal, invoiceNumVal) => {
@@ -102,6 +102,11 @@ export default function InvoiceViewPage() {
 
   const isFullySettled = invoice.status === "Paid" || (Number(invoice.balanceDue) <= 0 && (Number(invoice.amountPaid) > 0 || Number(invoice.discount) > 0));
   const remainingDue = Number(invoice.balanceDue) !== undefined ? Number(invoice.balanceDue) : (invoice.status === "Paid" ? 0 : Number(invoice.totalAmount));
+  const displayNotes =
+    invoice.notes?.trim() ||
+    (isFullySettled
+      ? "Payment has been received in full. Receipt recorded for your records."
+      : "Payment is due within 14 days via Bank Transfer (IMPS/NEFT) or UPI.\nPlease share payment confirmation / UTR reference after settlement.");
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 space-y-6 print:p-0 print:m-0 print:max-w-full print:w-full print:space-y-0">
@@ -119,13 +124,12 @@ export default function InvoiceViewPage() {
           <div className="h-4 w-px bg-edge hidden sm:block" />
           <div className="flex items-center gap-2">
             <span className="text-xs font-mono text-mist hidden sm:inline">Status:</span>
-            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold uppercase tracking-wider ${
-              invoice.status === "Paid"
+            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold uppercase tracking-wider ${invoice.status === "Paid"
                 ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30"
                 : invoice.status === "Partially Paid"
-                ? "bg-cyan/10 text-cyan border border-cyan/30"
-                : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
-            }`}>
+                  ? "bg-cyan/10 text-cyan border border-cyan/30"
+                  : "bg-amber-500/10 text-amber-400 border border-amber-500/30"
+              }`}>
               {invoice.status}
             </span>
           </div>
@@ -188,9 +192,9 @@ export default function InvoiceViewPage() {
         secondaryDateLabel="Due Date"
         clientName={invoice.clientName}
         clientEmail={invoice.clientEmail}
-        projectTitle={invoice.projectTitle}
+        projectTitle={invoice.showProjectTitle === false ? "" : invoice.projectTitle}
         status={invoice.status}
-        notes={invoice.notes}
+        notes={displayNotes}
         isPage={true}
         showCardActions={false}
         onPrint={() => window.print()}
@@ -221,8 +225,8 @@ export default function InvoiceViewPage() {
                   it.subDescription !== undefined
                     ? it.subDescription
                     : it.subtitle !== undefined
-                    ? it.subtitle
-                    : "Bespoke software engineering & digital implementation";
+                      ? it.subtitle
+                      : "Bespoke software engineering & digital implementation";
                 return (
                   <tr key={idx} className={idx % 2 === 1 ? "bg-gray-50/60" : "bg-white"}>
                     <td className="py-3 px-4 text-gray-900 font-medium">
@@ -260,22 +264,24 @@ export default function InvoiceViewPage() {
           </div>
 
           <div className="w-full sm:w-80 text-right text-xs">
-            <div className="space-y-1.5 pb-2">
-              <div className="flex justify-between px-2">
-                <span className="font-mono text-gray-500">Sub Total</span>
-                <span className="font-mono font-semibold text-gray-900">
-                  ₹{invoice.subtotal?.toLocaleString()}
-                </span>
-              </div>
-              {invoice.taxPercent > 0 && (
+            {(invoice.taxPercent > 0 || (invoice.items?.length || 0) > 1) && (
+              <div className="space-y-1.5 pb-2">
                 <div className="flex justify-between px-2">
-                  <span className="font-mono text-gray-500">Tax Vat ({invoice.taxPercent}%)</span>
+                  <span className="font-mono text-gray-500">Sub Total</span>
                   <span className="font-mono font-semibold text-gray-900">
-                    ₹{(invoice.subtotal * (invoice.taxPercent / 100)).toLocaleString()}
+                    ₹{invoice.subtotal?.toLocaleString()}
                   </span>
                 </div>
-              )}
-            </div>
+                {invoice.taxPercent > 0 && (
+                  <div className="flex justify-between px-2">
+                    <span className="font-mono text-gray-500">Tax Vat ({invoice.taxPercent}%)</span>
+                    <span className="font-mono font-semibold text-gray-900">
+                      ₹{(invoice.subtotal * (invoice.taxPercent / 100)).toLocaleString()}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Golden Yellow Grand Total Banner */}
             <div
@@ -301,7 +307,11 @@ export default function InvoiceViewPage() {
                   alignItems: "center",
                 }}
               >
-                GRAND TOTAL
+                {isFullySettled
+                  ? "TOTAL PAID"
+                  : invoice.status === "Partially Paid"
+                  ? "TOTAL AMOUNT"
+                  : "TOTAL DUE"}
               </span>
               <span
                 className="text-base text-gray-950 font-black"
@@ -317,41 +327,44 @@ export default function InvoiceViewPage() {
             </div>
 
             {/* Settlement Concession, Payments Received & Remaining Balance breakdown */}
-            <div className="space-y-1.5 pt-3 border-t border-gray-200 mt-2">
-              {Number(invoice.discount) > 0 && (
-                <div className="flex justify-between px-2 text-xs font-mono">
-                  <span className="text-gray-600">
-                    Settlement Concession / Off
-                    {invoice.discountReason ? ` (${invoice.discountReason})` : ""}
+            {(isFullySettled || Number(invoice.amountPaid) > 0 || Number(invoice.discount) > 0 || (invoice.payments && invoice.payments.length > 0)) && (
+              <div className="space-y-1.5 pt-3 border-t border-gray-200 mt-2">
+                {Number(invoice.discount) > 0 && (
+                  <div className="flex justify-between px-2 text-xs font-mono">
+                    <span className="text-gray-600">
+                      Settlement Concession / Off
+                      {invoice.discountReason ? ` (${invoice.discountReason})` : ""}
+                    </span>
+                    <span className="font-semibold text-cyan-700">
+                      -₹{Number(invoice.discount).toLocaleString()}
+                    </span>
+                  </div>
+                )}
+
+                {((!isFullySettled && Number(invoice.amountPaid) > 0) ||
+                  (invoice.payments && invoice.payments.length > 1) ||
+                  (isFullySettled && Number(invoice.discount) > 0 && Number(invoice.amountPaid) > 0)) && (
+                  <div className="flex justify-between px-2 text-xs font-mono">
+                    <span className="text-gray-600">
+                      Amount Received ({invoice.payments?.length || 1} payment{(invoice.payments?.length || 1) === 1 ? "" : "s"})
+                    </span>
+                    <span className="font-semibold text-emerald-700">
+                      ₹{Number(invoice.amountPaid || 0).toLocaleString()}
+                    </span>
+                  </div>
+                )}
+
+                <div className={`flex justify-between px-2 pt-2 border-t border-dashed border-gray-300 font-mono font-bold text-xs ${isFullySettled ? "text-emerald-700" : "text-amber-700"
+                  }`}>
+                  <span className="uppercase tracking-wider">
+                    {isFullySettled ? "Balance Due" : "Remaining Balance Due"}
                   </span>
-                  <span className="font-semibold text-cyan-700">
-                    -₹{Number(invoice.discount).toLocaleString()}
+                  <span className="text-sm">
+                    {isFullySettled ? "₹0.00" : `₹${remainingDue.toLocaleString()}`}
                   </span>
                 </div>
-              )}
-
-              {(Number(invoice.amountPaid) > 0 || (invoice.payments && invoice.payments.length > 0)) && (
-                <div className="flex justify-between px-2 text-xs font-mono">
-                  <span className="text-gray-600">
-                    Amount Received ({invoice.payments?.length || 1} payment{(invoice.payments?.length || 1) === 1 ? "" : "s"})
-                  </span>
-                  <span className="font-semibold text-emerald-700">
-                    ₹{Number(invoice.amountPaid || 0).toLocaleString()}
-                  </span>
-                </div>
-              )}
-
-              <div className={`flex justify-between px-2 pt-2 border-t border-dashed border-gray-300 font-mono font-bold text-xs ${
-                isFullySettled ? "text-emerald-700" : "text-amber-700"
-              }`}>
-                <span className="uppercase tracking-wider">
-                  {isFullySettled ? "Balance Due" : "Remaining Balance Due"}
-                </span>
-                <span className="text-sm">
-                  {isFullySettled ? "₹0.00 (PAID IN FULL)" : `₹${remainingDue.toLocaleString()}`}
-                </span>
               </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -409,11 +422,6 @@ export default function InvoiceViewPage() {
               </p>
               <table className="border-collapse p-0 m-0 border-0 text-left pt-1">
                 <tbody className="space-y-1 text-gray-600">
-                  <tr>
-                    <td className="py-0.5 pr-2 font-mono text-gray-900 font-semibold whitespace-nowrap">A/c Holder</td>
-                    <td className="py-0.5 px-1.5 text-gray-400 font-bold">:</td>
-                    <td className="py-0.5 pl-1.5 text-gray-900">{pd.beneficiaryName || "Jai Kishan Kumar (Webnex Labs)"}</td>
-                  </tr>
                   {pd.bankName && (
                     <tr>
                       <td className="py-0.5 pr-2 font-mono text-gray-900 font-semibold whitespace-nowrap">Bank</td>
@@ -421,18 +429,25 @@ export default function InvoiceViewPage() {
                       <td className="py-0.5 pl-1.5 text-gray-900">{pd.bankName}</td>
                     </tr>
                   )}
+                  <tr>
+                    <td className="py-0.5 pr-2 font-mono text-gray-900 font-semibold whitespace-nowrap">A/c Holder</td>
+                    <td className="py-0.5 px-1.5 text-gray-400 font-bold">:</td>
+                    <td className="py-0.5 pl-1.5 text-gray-900">
+                      {(pd.beneficiaryName || "Jai Kishan Kumar").replace(/\s*\(Webnex\s+Labs?\)/i, "").trim()}
+                    </td>
+                  </tr>
                   {pd.accountNumber && (
                     <tr>
                       <td className="py-0.5 pr-2 font-mono text-gray-900 font-semibold whitespace-nowrap">A/c No.</td>
                       <td className="py-0.5 px-1.5 text-gray-400 font-bold">:</td>
-                      <td className="py-0.5 pl-1.5 font-mono text-gray-900">{pd.accountNumber}</td>
+                      <td className="py-0.5 pl-1.5 font-mono text-gray-900 font-bold tracking-[0.5px]">{pd.accountNumber}</td>
                     </tr>
                   )}
                   {pd.ifscCode && (
                     <tr>
                       <td className="py-0.5 pr-2 font-mono text-gray-900 font-semibold whitespace-nowrap">IFSC</td>
                       <td className="py-0.5 px-1.5 text-gray-400 font-bold">:</td>
-                      <td className="py-0.5 pl-1.5 font-mono text-gray-900 font-semibold uppercase">{pd.ifscCode.toUpperCase()}</td>
+                      <td className="py-0.5 pl-1.5 font-mono text-gray-900 uppercase">{pd.ifscCode.toUpperCase()}</td>
                     </tr>
                   )}
                   {pd.upiId && (
@@ -450,25 +465,8 @@ export default function InvoiceViewPage() {
               </table>
             </div>
 
-            {/* UPI QR Code Container or PAID IN FULL Stamp */}
-            {isFullySettled ? (
-              <div className="flex flex-col items-center justify-center text-center bg-emerald-50/80 p-4 rounded-2xl shadow-sm border border-emerald-300 shrink-0 w-[190px] h-[190px]">
-                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mb-2 shadow-inner">
-                  <CheckCircle size={28} />
-                </div>
-                <span className="font-mono text-xs text-emerald-900 font-black tracking-wider uppercase">
-                  PAID IN FULL
-                </span>
-                <span className="font-mono text-[11px] text-emerald-700 font-bold mt-1">
-                  ₹{Number(invoice.totalAmount).toLocaleString()} Settled
-                </span>
-                {Number(invoice.discount) > 0 && (
-                  <span className="font-mono text-[9px] text-cyan-800 mt-1">
-                    (₹{Number(invoice.discount).toLocaleString()} concession discount)
-                  </span>
-                )}
-              </div>
-            ) : pd.upiId ? (
+            {/* UPI QR Code Container (hidden when paid in full) */}
+            {!isFullySettled && pd.upiId ? (
               <div className="flex flex-col items-center text-center bg-white p-3 rounded-2xl shadow-md border border-gray-200 shrink-0 max-w-[190px]">
                 <div className="relative">
                   <img
