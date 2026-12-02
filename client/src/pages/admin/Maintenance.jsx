@@ -5,7 +5,14 @@ import api from "../../api/client.js";
 import { toast } from "sonner";
 import { useConfirm } from "../../context/ConfirmContext.jsx";
 import GearboxLoader from "../../components/GearboxLoader.jsx";
-import { Check, Zap, ArrowUpRight, Clock, Edit2, Calendar } from "lucide-react";
+import { Check, Zap, ArrowUpRight, Edit2, Calendar } from "lucide-react";
+
+function getLocalTodayStr(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 export default function Maintenance() {
   const confirm = useConfirm();
@@ -15,15 +22,15 @@ export default function Maintenance() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingPlan, setEditingPlan] = useState(null);
+  const [submittingPlan, setSubmittingPlan] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generatingId, setGeneratingId] = useState(null);
   const [customGenPlan, setCustomGenPlan] = useState(null);
-  const [customPeriod, setCustomPeriod] = useState(new Date().toISOString().substring(0, 7)); // YYYY-MM
-  const [customIssueDate, setCustomIssueDate] = useState(new Date().toISOString().split("T")[0]);
+  const [customPeriod, setCustomPeriod] = useState(() => getLocalTodayStr().substring(0, 7));
+  const [customIssueDate, setCustomIssueDate] = useState(() => getLocalTodayStr());
   const [customDueDate, setCustomDueDate] = useState("");
   const [customForce, setCustomForce] = useState(false);
   const [customSubmitting, setCustomSubmitting] = useState(false);
-  const [notice, setNotice] = useState(null);
   const customIssueDateRef = useRef(null);
   const customDueDateRef = useRef(null);
   const createDueDateRef = useRef(null);
@@ -39,19 +46,27 @@ export default function Maintenance() {
   const [notes, setNotes] = useState("Includes monthly security updates, automated backups, and 2 hours of feature support.");
 
   useEffect(() => {
-    loadAllData();
+    // Trigger admin auto-billing safely via POST, then load read-only data
+    api.post("/maintenance/run-auto-billing").catch(() => {}).finally(() => {
+      loadAllData();
+    });
   }, []);
 
   useEffect(() => {
-    if (showModal || customGenPlan) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "auto";
-    }
+    if (!showModal && !customGenPlan) return;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape" && !submittingPlan && !customSubmitting) {
+        setShowModal(false);
+        setCustomGenPlan(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = "auto";
+      window.removeEventListener("keydown", onKey);
     };
-  }, [showModal, customGenPlan]);
+  }, [showModal, customGenPlan, submittingPlan, customSubmitting]);
 
   async function loadAllData() {
     try {
@@ -115,9 +130,12 @@ export default function Maintenance() {
 
   function openCustomGenModal(plan) {
     setCustomGenPlan(plan);
-    setCustomPeriod(new Date().toISOString().substring(0, 7));
-    setCustomIssueDate(new Date().toISOString().split("T")[0]);
-    setCustomDueDate(plan.nextDueDate || new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0]);
+    const today = getLocalTodayStr();
+    const defaultDue = new Date();
+    defaultDue.setDate(defaultDue.getDate() + 7);
+    setCustomPeriod(today.substring(0, 7));
+    setCustomIssueDate(today);
+    setCustomDueDate(plan.nextDueDate || getLocalTodayStr(defaultDue));
     setCustomForce(false);
   }
 
@@ -160,6 +178,8 @@ export default function Maintenance() {
 
   async function handleCreatePlan(e) {
     e.preventDefault();
+    if (submittingPlan) return;
+    setSubmittingPlan(true);
     try {
       if (editingPlan) {
         await api.put(`/maintenance/${editingPlan.id}`, {
@@ -173,13 +193,15 @@ export default function Maintenance() {
         });
         toast.success("Maintenance plan updated successfully!");
       } else {
+        const defaultDue = new Date();
+        defaultDue.setDate(defaultDue.getDate() + 30);
         await api.post("/maintenance", {
           clientId,
           planTitle,
           amount: Number(amount),
           cycle,
           billingMode,
-          nextDueDate: nextDueDate || new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
+          nextDueDate: nextDueDate || getLocalTodayStr(defaultDue),
           notes,
         });
         toast.success("Maintenance plan created!");
@@ -189,6 +211,8 @@ export default function Maintenance() {
       loadAllData();
     } catch (err) {
       toast.error(err.response?.data?.error || `Failed to ${editingPlan ? "update" : "create"} maintenance plan`);
+    } finally {
+      setSubmittingPlan(false);
     }
   }
 
@@ -249,8 +273,10 @@ export default function Maintenance() {
     setNotes("Includes monthly security updates, automated backups, and 2 hours of feature support.");
   }
 
-  const sortedPlans = [...plans].sort((a, b) => new Date(a.nextDueDate) - new Date(b.nextDueDate));
-  const currentMonthStr = new Date().toISOString().substring(0, 7);
+  const sortedPlans = [...plans].sort((a, b) =>
+    String(a.nextDueDate || "9999-12-31").localeCompare(String(b.nextDueDate || "9999-12-31"))
+  );
+  const currentMonthStr = getLocalTodayStr().substring(0, 7);
 
   return (
     <div className="space-y-8">
@@ -280,12 +306,6 @@ export default function Maintenance() {
         </div>
       </div>
 
-      {notice && (
-        <div className="p-4 rounded-xl bg-cyan/10 border border-cyan/30 text-cyan text-sm font-mono animate-fadeIn">
-          {notice}
-        </div>
-      )}
-
       {/* ACTIVE MAINTENANCE PLANS SECTION */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
@@ -299,7 +319,7 @@ export default function Maintenance() {
           <div className="bg-panel border border-edge rounded-2xl p-8 text-center space-y-3">
             <p className="text-mist text-sm">No maintenance plans set up yet.</p>
             <button
-              onClick={() => setShowModal(true)}
+              onClick={handleOpenCreate}
               className="px-4 py-2 rounded-xl bg-grad-primary text-void font-semibold text-xs"
             >
               Set Up First Client Plan
@@ -309,11 +329,11 @@ export default function Maintenance() {
           <div className="grid gap-4">
             {sortedPlans.map((m) => {
               const client = clients.find((c) => c.id === m.clientId);
-              const dueSoon = new Date(m.nextDueDate) - new Date() < 7 * 86400000;
+              const dueSoon = m.status === "active" && m.nextDueDate && new Date(`${m.nextDueDate}T00:00:00`) - new Date() < 7 * 86400000;
               const currentMonthInvoice = invoices.find(
                 (inv) =>
                   inv.maintenancePlanId === m.id &&
-                  (inv.periodMonth === currentMonthStr || inv.issueDate?.substring(0, 7) === currentMonthStr)
+                  (inv.periodMonth ? inv.periodMonth === currentMonthStr : inv.issueDate?.substring(0, 7) === currentMonthStr)
               );
               const isAlreadyInvoicedThisMonth = Boolean(currentMonthInvoice);
               const isAuto = m.billingMode !== "manual";

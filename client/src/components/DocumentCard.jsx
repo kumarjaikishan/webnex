@@ -176,7 +176,7 @@ const DocumentCard = forwardRef(function DocumentCard(
     try {
       const { downloadElementAsPdf } = await import("../utils/pdfExport.js");
       await downloadElementAsPdf(cardRef.current, defaultPdfName);
-      toast.success(`✓ PDF downloaded: ${defaultPdfName}`, { id: toastId });
+      toast.success(defaultPdfName, { id: toastId });
     } catch (err) {
       console.error("Failed to generate direct PDF:", err);
       toast.info("Opening system print dialog to save PDF...", { id: toastId });
@@ -234,8 +234,8 @@ const DocumentCard = forwardRef(function DocumentCard(
               <path d="M22 5 C25 5, 38 15, 35 30 C30 45, 12 45, 22 5 Z" fill="none" stroke="#ffffff" strokeWidth="2.5" />
             </svg>
           </div>
-          <div>
-            <div className="flex items-baseline gap-1.5">
+          <div className="inline-flex flex-col w-fit">
+            <div className="flex items-baseline gap-1.5 leading-none">
               <span className="font-display text-2xl sm:text-3xl font-black tracking-tight text-white uppercase">
                 WEBNEX
               </span>
@@ -243,7 +243,13 @@ const DocumentCard = forwardRef(function DocumentCard(
                 LABS
               </span>
             </div>
-            <p className="text-[10px] font-mono tracking-widest text-gray-400 uppercase">WEB • DESIGN • DEVELOPMENT</p>
+            <div className="flex items-center justify-between w-full text-[10px] font-mono tracking-widest text-gray-400 uppercase mt-1 leading-none">
+              <span>WEB</span>
+              <span>•</span>
+              <span>DESIGN</span>
+              <span>•</span>
+              <span>DEVELOPMENT</span>
+            </div>
           </div>
         </div>
         {docType ? (

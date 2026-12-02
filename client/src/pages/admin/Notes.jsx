@@ -37,26 +37,29 @@ export default function Notes() {
   }, []);
 
   useEffect(() => {
-    if (showModal) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "auto";
-    }
+    if (!showModal) return;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape" && !saving) setShowModal(false);
+    };
+    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = "auto";
+      window.removeEventListener("keydown", onKey);
     };
-  }, [showModal]);
+  }, [showModal, saving]);
 
   const fetchData = async () => {
     try {
       const [nRes, cRes] = await Promise.all([
         api.get("/notes"),
-        api.get("/clients"),
+        api.get("/clients").catch(() => ({ data: [] })),
       ]);
       setNotes(nRes.data || []);
       setClients(cRes.data || []);
     } catch (err) {
       console.error("Failed to load notes", err);
+      toast.error("Failed to load notes.");
     } finally {
       setLoading(false);
     }
@@ -76,12 +79,12 @@ export default function Notes() {
     setShowModal(true);
   };
 
-  const handleTypeChange = (newType) => {
+  const handleTypeChange = (newType, targetClientId = clientId) => {
     setType(newType);
-    const cl = clients.find((c) => c.id === clientId);
+    const cl = clients.find((c) => c.id === targetClientId);
     const clientName = cl?.name || "Client";
 
-    if (newType === "thank_you") {
+    if (newType === "thank_you" || newType === "thankyou") {
       setMessage(
         `Dear ${clientName},\n\nThank you for partnering with Webnex Labs! We truly appreciate your collaboration and look forward to delivering exceptional digital results.\n\nWarm regards,\nJai Kishan Kumar — Webnex Labs`
       );
@@ -144,9 +147,13 @@ export default function Notes() {
     }
   };
 
-  const handleCopy = (text) => {
-    navigator.clipboard.writeText(text);
-    toast.success("Copied to clipboard!");
+  const handleCopy = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Copied to clipboard!");
+    } catch {
+      toast.error("Failed to copy to clipboard.");
+    }
   };
 
   // Filter notes
@@ -155,6 +162,9 @@ export default function Notes() {
       if (filterType !== "all") {
         if (filterType === "welcome") {
           return n.type === "welcome" || n.type === "welcome_note";
+        }
+        if (filterType === "thank_you") {
+          return n.type === "thank_you" || n.type === "thankyou";
         }
         return n.type === filterType;
       }
@@ -355,11 +365,9 @@ export default function Notes() {
                   <select
                     value={clientId}
                     onChange={(e) => {
-                      setClientId(e.target.value);
-                      const cl = clients.find((c) => c.id === e.target.value);
-                      if (cl) {
-                        handleTypeChange(type);
-                      }
+                      const nextId = e.target.value;
+                      setClientId(nextId);
+                      handleTypeChange(type, nextId);
                     }}
                     className="w-full bg-void/60 border border-edge rounded-xl px-3.5 py-2 text-sm text-paper focus:outline-none focus:border-cyan transition"
                   >

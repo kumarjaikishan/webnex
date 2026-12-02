@@ -7,15 +7,38 @@ import { requireAuth } from "../middleware/auth.js";
 const router = express.Router();
 
 router.post("/login", (req, res) => {
-  const { email, password } = req.body;
-  const user = db.findOne("users", (u) => u.email.toLowerCase() === (email || "").toLowerCase());
-  if (!user || !bcrypt.compareSync(password || "", user.passwordHash)) {
+  if (!process.env.JWT_SECRET) {
+    return res.status(500).json({ error: "Server authentication is not configured." });
+  }
+
+  const { email, password } = req.body || {};
+  if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
+    return res.status(400).json({ error: "Email and password are required." });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = db.findOne("users", (u) => u.email?.toLowerCase() === normalizedEmail);
+  if (!user || !bcrypt.compareSync(password, user.passwordHash)) {
     return res.status(401).json({ error: "Incorrect email or password." });
   }
+
+  if (user.role === "client") {
+    const client = db.findOne("clients", (c) => c.id === user.id);
+    if (client && client.status === "inactive") {
+      return res.status(403).json({ error: "Your account has been deactivated. Please contact support." });
+    }
+  }
+
   const token = jwt.sign(
-    { id: user.id, role: user.role, name: user.name, email: user.email },
+    {
+      id: user.id,
+      role: user.role,
+      name: user.name,
+      email: user.email,
+      tokenVersion: user.tokenVersion || 1,
+    },
     process.env.JWT_SECRET,
-    { expiresIn: "7d" }
+    { expiresIn: "7d", algorithm: "HS256" }
   );
   res.json({
     token,
@@ -29,13 +52,17 @@ router.get("/me", requireAuth, (req, res) => {
 
 // Change Password Endpoint (Protected)
 router.post("/change-password", requireAuth, async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
-  if (!currentPassword || !newPassword) {
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof currentPassword !== "string" || typeof newPassword !== "string" || !currentPassword || !newPassword) {
     return res.status(400).json({ error: "Current and new password are required." });
   }
 
-  if (newPassword.length < 6) {
-    return res.status(400).json({ error: "New password must be at least 6 characters." });
+  if (newPassword.length < 6 || newPassword.length > 72) {
+    return res.status(400).json({ error: "New password must be between 6 and 72 characters." });
+  }
+
+  if (newPassword === currentPassword) {
+    return res.status(400).json({ error: "New password must be different from your current password." });
   }
 
   const user = db.findOne("users", (u) => u.id === req.user.id);
@@ -49,22 +76,26 @@ router.post("/change-password", requireAuth, async (req, res) => {
   }
 
   const newHash = bcrypt.hashSync(newPassword, 10);
-  db.update("users", user.id, { passwordHash: newHash });
+  const nextTokenVersion = (user.tokenVersion || 1) + 1;
+  db.update("users", user.id, {
+    passwordHash: newHash,
+    tokenVersion: nextTokenVersion,
+    updatedAt: new Date().toISOString(),
+  });
 
-  // If MongoDB is connected, update MongoDB users collection as well
-  if (db.isMongoConnected()) {
-    try {
-      const mongoose = (await import("mongoose")).default;
-      await mongoose.connection.collection("users").updateOne(
-        { id: user.id },
-        { $set: { passwordHash: newHash, updatedAt: new Date() } }
-      );
-    } catch (e) {
-      console.warn("Could not sync updated password to MongoDB:", e.message);
-    }
-  }
+  const newToken = jwt.sign(
+    {
+      id: user.id,
+      role: user.role,
+      name: user.name,
+      email: user.email,
+      tokenVersion: nextTokenVersion,
+    },
+    process.env.JWT_SECRET,
+    { expiresIn: "7d", algorithm: "HS256" }
+  );
 
-  res.json({ ok: true, message: "Password updated successfully!" });
+  res.json({ ok: true, token: newToken, message: "Password updated successfully!" });
 });
 
 export default router;

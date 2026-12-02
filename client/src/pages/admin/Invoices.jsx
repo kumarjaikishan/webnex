@@ -10,22 +10,28 @@ import {
   ArrowDown,
   Search,
   X,
-  Building,
   Calendar,
   RotateCcw,
   CheckCircle2,
   Clock,
   AlertCircle,
   Receipt,
-  Wallet,
   User,
 } from "lucide-react";
+
+function getLocalTodayStr(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 export default function Invoices() {
   const confirm = useConfirm();
   const [invoices, setInvoices] = useState([]);
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState(null);
   const [paymentInvoice, setPaymentInvoice] = useState(null);
@@ -42,10 +48,10 @@ export default function Invoices() {
 
   const [defaultPaymentDetails, setDefaultPaymentDetails] = useState({
     beneficiaryName: "Jai Kishan Kumar",
-    upiId: "8210539367@jio",
-    bankName: "Jio Payment Bank",
-    accountNumber: "8210539367",
-    ifscCode: "JIOP0000001",
+    upiId: "8210539367@fam",
+    bankName: "State Bank of India",
+    accountNumber: "39001234567",
+    ifscCode: "SBIN0001234",
   });
 
   useEffect(() => {
@@ -53,7 +59,7 @@ export default function Invoices() {
   }, []);
 
   useEffect(() => {
-    if (showModal) {
+    if (showModal || paymentInvoice) {
       document.body.style.overflow = "hidden";
     } else {
       document.body.style.overflow = "auto";
@@ -61,26 +67,33 @@ export default function Invoices() {
     return () => {
       document.body.style.overflow = "auto";
     };
-  }, [showModal]);
+  }, [showModal, paymentInvoice]);
 
   async function fetchInvoices() {
+    setLoadError("");
     try {
       const [invRes, setRes, clientsRes] = await Promise.all([
         api.get("/invoices"),
-        api.get("/settings").catch(() => ({ data: null })),
+        api.get("/settings/admin").catch(() => ({ data: null })),
         api.get("/clients").catch(() => ({ data: [] })),
       ]);
       setInvoices(invRes.data || []);
       setClients(clientsRes.data || []);
 
-      if (setRes.data?.paymentDetails) {
+      if (setRes.data) {
+        const pd = setRes.data.paymentDetails || {};
         setDefaultPaymentDetails((prev) => ({
-          ...prev,
-          ...setRes.data.paymentDetails,
+          beneficiaryName: pd.beneficiaryName || setRes.data.paymentBeneficiary || prev.beneficiaryName,
+          upiId: pd.upiId || setRes.data.paymentUpiId || prev.upiId,
+          bankName: pd.bankName || setRes.data.paymentBankName || prev.bankName,
+          accountNumber: pd.accountNumber || setRes.data.paymentAccountNumber || prev.accountNumber,
+          ifscCode: pd.ifscCode || setRes.data.paymentIfsc || prev.ifscCode,
         }));
       }
     } catch (err) {
       console.error("Failed to load invoices", err);
+      setLoadError("Failed to load invoices.");
+      toast.error("Failed to load invoices.");
     } finally {
       setLoading(false);
     }
@@ -88,11 +101,11 @@ export default function Invoices() {
 
   async function handleStatusChange(id, status) {
     try {
-      await api.put(`/invoices/${id}`, { status });
+      const res = await api.put(`/invoices/${id}`, { status });
+      setInvoices((prev) => prev.map((inv) => (inv.id === id ? res.data : inv)));
       toast.success("Invoice status updated");
-      fetchInvoices();
     } catch (err) {
-      toast.error("Failed to update invoice status");
+      toast.error(err.response?.data?.error || "Failed to update invoice status");
     }
   }
 
@@ -106,8 +119,8 @@ export default function Invoices() {
     if (!ok) return;
     try {
       await api.delete(`/invoices/${id}`);
+      setInvoices((prev) => prev.filter((inv) => inv.id !== id));
       toast.success("Invoice deleted successfully");
-      fetchInvoices();
     } catch (err) {
       toast.error("Failed to delete invoice");
     }
@@ -117,33 +130,31 @@ export default function Invoices() {
     if (downloadingId) return;
     setDownloadingId(inv.id);
     setExportInvoice(inv);
-    const toastId = toast.loading(`Generating PDF for ${inv.invoiceNumber}...`);
 
     try {
       await new Promise((resolve) => setTimeout(resolve, 150));
       if (offscreenCardRef.current?.downloadPdf) {
         await offscreenCardRef.current.downloadPdf();
-        toast.success(`✓ Downloaded ${inv.invoiceNumber}.pdf`, { id: toastId });
       } else {
-        toast.error("Failed to render printable document.", { id: toastId });
+        toast.error("Failed to render printable document.");
       }
     } catch (err) {
       console.error("PDF generation failed:", err);
-      toast.error("Failed to generate PDF.", { id: toastId });
+      toast.error("Failed to generate PDF.");
     } finally {
       setDownloadingId(null);
       setExportInvoice(null);
     }
   }
 
-  // Helper: Determine if invoice is overdue
+  // Helper: Determine if invoice is overdue using local YYYY-MM-DD
+  const todayStr = getLocalTodayStr();
   const isInvoiceOverdue = (inv) => {
     if (inv.status === "Paid") return false;
+    const due = Number(inv.balanceDue ?? inv.totalAmount ?? 0);
+    if (due <= 0) return false;
     if (!inv.dueDate) return false;
-    const due = new Date(inv.dueDate);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return due < today;
+    return String(inv.dueDate).slice(0, 10) < todayStr;
   };
 
   // Build Client Dropdown Options (Client Name Only)
@@ -181,16 +192,10 @@ export default function Invoices() {
       const amount = Number(inv.totalAmount ?? inv.amount ?? 0);
       totalInvoiced += amount;
 
-      if (inv.status === "Paid") {
-        totalCollected += amount;
-      } else if (inv.status === "Partially Paid") {
-        const paid = Number(inv.amountPaid ?? 0);
-        const due = Number(inv.balanceDue ?? (amount - paid));
-        totalCollected += paid;
-        totalPending += due;
-      } else {
-        totalPending += amount;
-      }
+      const paid = Number(inv.amountPaid ?? (inv.status === "Paid" ? amount : 0));
+      const due = Number(inv.balanceDue ?? (inv.status === "Paid" ? 0 : Math.max(0, amount - paid - Number(inv.discount || 0))));
+      totalCollected += paid;
+      totalPending += due;
 
       if (isInvoiceOverdue(inv)) {
         overdueCount += 1;
@@ -198,7 +203,7 @@ export default function Invoices() {
     });
 
     return { totalInvoiced, totalCollected, totalPending, overdueCount };
-  }, [invoices]);
+  }, [invoices, todayStr]);
 
   // Status Tab Counts
   const statusCounts = useMemo(() => {
@@ -209,7 +214,15 @@ export default function Invoices() {
       partial: invoices.filter((i) => i.status === "Partially Paid").length,
       overdue: invoices.filter((i) => isInvoiceOverdue(i)).length,
     };
-  }, [invoices]);
+  }, [invoices, todayStr]);
+
+  useEffect(() => {
+    if (statusFilter === "partially-paid" && statusCounts.partial === 0) {
+      setStatusFilter("all");
+    }
+  }, [statusFilter, statusCounts.partial]);
+
+  const currentYear = new Date().getFullYear();
 
   // Filter Invoices
   const filteredInvoices = useMemo(() => {
@@ -225,33 +238,35 @@ export default function Invoices() {
         if (!isInvoiceOverdue(inv)) return false;
       }
 
-      // 2. Client Filter (by client name)
+      // 2. Client Filter (exact client name match)
       if (selectedClient !== "all") {
         const clientLower = selectedClient.toLowerCase();
-        const clientName = (inv.clientName || "").toLowerCase();
-        if (!clientName.includes(clientLower)) {
+        const clientName = (inv.clientName || "").trim().toLowerCase();
+        if (clientName !== clientLower) {
           return false;
         }
       }
 
-      // 3. Period Filter
+      // 3. Period Filter (local YYYY-MM-DD safe)
       if (periodFilter !== "all") {
         const dateStr = inv.issueDate || inv.createdAt;
         if (!dateStr) return false;
-        const d = new Date(dateStr);
+        const ymMatch = String(dateStr).match(/^(\d{4})-(\d{2})/);
+        const dYear = ymMatch ? Number(ymMatch[1]) : new Date(dateStr).getFullYear();
+        const dMonth = ymMatch ? Number(ymMatch[2]) - 1 : new Date(dateStr).getMonth();
         const now = new Date();
 
         if (periodFilter === "this-month") {
-          if (d.getFullYear() !== now.getFullYear() || d.getMonth() !== now.getMonth()) {
+          if (dYear !== now.getFullYear() || dMonth !== now.getMonth()) {
             return false;
           }
         } else if (periodFilter === "last-month") {
           const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-          if (d.getFullYear() !== lastMonthDate.getFullYear() || d.getMonth() !== lastMonthDate.getMonth()) {
+          if (dYear !== lastMonthDate.getFullYear() || dMonth !== lastMonthDate.getMonth()) {
             return false;
           }
         } else if (periodFilter === "this-year") {
-          if (d.getFullYear() !== now.getFullYear()) {
+          if (dYear !== now.getFullYear()) {
             return false;
           }
         }
@@ -272,14 +287,19 @@ export default function Invoices() {
 
       return true;
     });
-  }, [invoices, statusFilter, selectedClient, periodFilter, searchQuery]);
+  }, [invoices, statusFilter, selectedClient, periodFilter, searchQuery, todayStr]);
 
-  // Sort Invoices
+  // Sort Invoices (with createdAt & invoiceNumber tie-breakers)
   const sortedInvoices = useMemo(() => {
     return [...filteredInvoices].sort((a, b) => {
       const dateA = new Date(a.issueDate || a.createdAt || 0).getTime();
       const dateB = new Date(b.issueDate || b.createdAt || 0).getTime();
-      return sortOrder === "asc" ? dateA - dateB : dateB - dateA;
+      if (dateA !== dateB) return sortOrder === "asc" ? dateA - dateB : dateB - dateA;
+      const createdDiff = new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+      if (createdDiff !== 0) return sortOrder === "asc" ? createdDiff : -createdDiff;
+      return sortOrder === "asc"
+        ? String(a.invoiceNumber || "").localeCompare(String(b.invoiceNumber || ""))
+        : String(b.invoiceNumber || "").localeCompare(String(a.invoiceNumber || ""));
     });
   }, [filteredInvoices, sortOrder]);
 
@@ -434,7 +454,7 @@ export default function Invoices() {
                 >
                   <span>{tab.label}</span>
                   <span
-                    className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono ${
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
                       active ? "bg-cyan/30 text-cyan" : "bg-void border border-edge text-mist"
                     }`}
                   >
@@ -509,7 +529,7 @@ export default function Invoices() {
               <option value="all">All Time</option>
               <option value="this-month">This Month</option>
               <option value="last-month">Last Month</option>
-              <option value="this-year">This Year (2026)</option>
+              <option value="this-year">This Year ({currentYear})</option>
             </select>
           </div>
         </div>
@@ -538,6 +558,17 @@ export default function Invoices() {
       {/* Main Content */}
       {loading ? (
         <GearboxLoader label="Loading invoices..." />
+      ) : loadError ? (
+        <div className="bg-rose-500/5 border border-rose-500/30 rounded-2xl p-10 text-center space-y-3">
+          <p className="text-rose-300 text-sm">{loadError}</p>
+          <button
+            type="button"
+            onClick={fetchInvoices}
+            className="px-4 py-2 rounded-xl bg-panel border border-edge text-xs font-mono text-paper hover:border-cyan transition"
+          >
+            Retry
+          </button>
+        </div>
       ) : invoices.length === 0 ? (
         <div className="bg-panel border border-edge rounded-2xl p-12 text-center">
           <p className="text-mist mb-4">No invoices created yet.</p>

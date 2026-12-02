@@ -17,6 +17,7 @@ export default function Reminders() {
   const [title, setTitle] = useState("");
   const [clientId, setClientId] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [sentNotice, setSentNotice] = useState(null);
 
   useEffect(() => {
@@ -24,21 +25,23 @@ export default function Reminders() {
   }, []);
 
   useEffect(() => {
-    if (showModal) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "auto";
-    }
+    if (!showModal) return;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape" && !submitting) setShowModal(false);
+    };
+    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = "auto";
+      window.removeEventListener("keydown", onKey);
     };
-  }, [showModal]);
+  }, [showModal, submitting]);
 
   async function loadData() {
     try {
       const [rRes, cRes, iRes] = await Promise.all([
         api.get("/reminders"),
-        api.get("/clients"),
+        api.get("/clients").catch(() => ({ data: [] })),
         api.get("/invoices").catch(() => ({ data: [] })),
       ]);
       setReminders(rRes.data || []);
@@ -46,6 +49,7 @@ export default function Reminders() {
       setInvoices(iRes.data || []);
     } catch (err) {
       console.error("Failed to load reminders", err);
+      toast.error("Failed to load reminders.");
     } finally {
       setLoading(false);
     }
@@ -56,34 +60,49 @@ export default function Reminders() {
       await api.put(`/reminders/${r.id}`, { done: !r.done });
       loadData();
     } catch (err) {
-      alert("Failed to update status");
+      toast.error("Failed to update reminder status");
     }
   }
 
   async function handleSendReminder(r) {
-    const client = clients.find((c) => c.id === r.clientId);
-    const targetEmail = client?.email || "client@domain.com";
-    setSentNotice(`✅ Payment reminder notification sent to ${targetEmail} for "${r.title}"`);
-    setTimeout(() => setSentNotice(null), 4000);
+    try {
+      await api.post(`/reminders/${r.id}/send-reminder`);
+      const client = clients.find((c) => c.id === r.clientId);
+      const targetEmail = client?.email || "client";
+      const msg = `Reminder logged for ${targetEmail} ("${r.title}")`;
+      setSentNotice(msg);
+      toast.success(msg);
+      loadData();
+    } catch {
+      toast.error("Failed to record reminder notification");
+    }
   }
 
   async function handleCreateReminder(e) {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     try {
+      const d = new Date();
+      d.setDate(d.getDate() + 7);
+      const defaultDue = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       await api.post("/reminders", {
-        title,
-        clientId,
-        dueDate: dueDate || new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
+        title: title.trim(),
+        clientId: clientId || "general",
+        dueDate: dueDate || defaultDue,
         done: false,
         type: "payment_reminder",
       });
       setShowModal(false);
       setTitle("");
+      setClientId("");
       setDueDate("");
       loadData();
       toast.success("Reminder created successfully");
     } catch (err) {
-      toast.error("Failed to create reminder");
+      toast.error(err.response?.data?.error || "Failed to create reminder");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -104,7 +123,9 @@ export default function Reminders() {
     }
   }
 
-  const sortedReminders = [...reminders].sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+  const sortedReminders = [...reminders].sort((a, b) =>
+    String(a.dueDate || "9999-12-31").localeCompare(String(b.dueDate || "9999-12-31"))
+  );
 
   return (
     <div className="space-y-6">

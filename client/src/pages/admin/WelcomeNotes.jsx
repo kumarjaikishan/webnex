@@ -23,7 +23,7 @@ export default function WelcomeNotes() {
   const [clientEmail, setClientEmail] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [projectTitle, setProjectTitle] = useState("");
-  const [kickoffDate, setKickoffDate] = useState(new Date().toISOString().split("T")[0]);
+  const [kickoffDate, setKickoffDate] = useState(new Date().toLocaleDateString("en-CA"));
   const [portalUrl, setPortalUrl] = useState("https://webnex.battlefiesta.in/login");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -32,14 +32,34 @@ export default function WelcomeNotes() {
     fetchData();
   }, []);
 
+  useEffect(() => {
+    if (!showCreateModal && !editingNote) return;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape" && !saving) {
+        setShowCreateModal(false);
+        setEditingNote(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = "auto";
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [showCreateModal, editingNote, saving]);
+
   const fetchData = async () => {
     try {
-      const [cRes, nRes] = await Promise.all([api.get("/clients"), api.get("/notes")]);
+      const [cRes, nRes] = await Promise.all([
+        api.get("/clients").catch(() => ({ data: [] })),
+        api.get("/notes"),
+      ]);
       setClients(cRes.data || []);
       const welcomes = (nRes.data || []).filter((n) => n.type === "welcome" || n.type === "welcome_note");
       setWelcomeNotes(welcomes);
     } catch (err) {
       console.error("Failed to load welcome notes data", err);
+      toast.error("Failed to load welcome notes.");
     } finally {
       setLoading(false);
     }
@@ -85,6 +105,12 @@ Web & Digital Solutions`;
       setCompanyName(compName);
       setProjectTitle(pTitle);
       setMessage(generateWelcomeText(cName, compName, pTitle, kickoffDate, portalUrl));
+    } else {
+      setClientName("");
+      setClientEmail("");
+      setCompanyName("");
+      setProjectTitle("Custom Web Application");
+      setMessage(generateWelcomeText("", "", "Custom Web Application", kickoffDate, portalUrl));
     }
   };
 
@@ -96,7 +122,7 @@ Web & Digital Solutions`;
     const cEmail = initialClient?.email || "";
     const compName = initialClient?.company || initialClient?.name || "";
     const pTitle = initialClient?.projectTitle || "Custom Web Application";
-    const kDate = new Date().toISOString().split("T")[0];
+    const kDate = new Date().toLocaleDateString("en-CA");
     const pUrl = "https://webnex.battlefiesta.in/login";
 
     setClientName(cName);

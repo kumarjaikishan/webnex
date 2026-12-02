@@ -1,26 +1,35 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { WebnexLogoIcon } from "../components/BrandLogo.jsx";
 
 export default function Login() {
-  const { login } = useAuth();
+  const { user, login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (user) {
+      const target = location.state?.from?.pathname || (user.role === "admin" ? "/admin" : "/portal");
+      navigate(target, { replace: true });
+    }
+  }, [user, navigate, location]);
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
-      const user = await login(email, password);
-      navigate(user.role === "admin" ? "/admin" : "/portal");
-    } catch {
-      setError("Incorrect email or password.");
+      const loggedIn = await login(email.trim(), password);
+      const target = location.state?.from?.pathname || (loggedIn.role === "admin" ? "/admin" : "/portal");
+      navigate(target, { replace: true });
+    } catch (err) {
+      setError(err?.response?.data?.error || "Unable to sign in. Please check your credentials and connection.");
     } finally {
       setLoading(false);
     }
@@ -29,17 +38,21 @@ export default function Login() {
   return (
     <div className="max-w-md mx-auto px-6 py-20">
       <div className="text-center mb-8">
-        <div className="inline-flex flex-col items-center justify-center gap-2">
-          <div className="flex items-center gap-2.5">
-            <WebnexLogoIcon className="w-9 h-11 drop-shadow-[0_0_12px_rgba(245,184,66,0.35)]" />
-            <div className="flex items-baseline gap-1.5 font-display text-2xl sm:text-3xl font-black tracking-tight uppercase">
+        <div className="inline-flex items-center justify-center gap-3 text-left">
+          <WebnexLogoIcon className="w-9 h-11 shrink-0 drop-shadow-[0_0_12px_rgba(245,184,66,0.35)]" />
+          <div className="inline-flex flex-col w-fit">
+            <div className="flex items-baseline gap-1.5 font-display text-2xl sm:text-3xl font-black tracking-tight uppercase leading-none">
               <span className="text-white">WEBNEX</span>
               <span className="text-[#f5b842]">LABS</span>
             </div>
+            <div className="flex items-center justify-between w-full text-[10px] font-mono tracking-widest text-gray-400 uppercase font-semibold mt-1 leading-none">
+              <span>WEB</span>
+              <span>•</span>
+              <span>DESIGN</span>
+              <span>•</span>
+              <span>DEVELOPMENT</span>
+            </div>
           </div>
-          <p className="text-[10px] font-mono tracking-widest text-gray-400 uppercase font-semibold">
-            WEB • DESIGN • DEVELOPMENT
-          </p>
         </div>
       </div>
 

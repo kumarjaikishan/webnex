@@ -27,6 +27,7 @@ export default function InvoiceViewPage() {
   });
 
   function fetchInvoice() {
+    setError(null);
     api
       .get(`/invoices/${id}`)
       .then((res) => {
@@ -40,14 +41,27 @@ export default function InvoiceViewPage() {
   }
 
   useEffect(() => {
-    // 1. Fetch invoice
-    fetchInvoice();
+    let active = true;
+    setLoading(true);
+    setError(null);
 
-    // 2. Fetch admin settings for payment info
     api
-      .get("/settings")
+      .get(`/invoices/${id}`)
       .then((res) => {
-        if (res.data) {
+        if (active) setInvoice(res.data);
+      })
+      .catch((err) => {
+        console.error("Failed to load invoice", err);
+        if (active) setError("Invoice not found or inaccessible.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    api
+      .get("/settings/admin")
+      .then((res) => {
+        if (active && res.data) {
           const pd = res.data.paymentDetails || {};
           setBankSettings({
             beneficiaryName: pd.beneficiaryName || res.data.paymentBeneficiary || res.data.soleProprietorName || "Jai Kishan Kumar",
@@ -58,15 +72,36 @@ export default function InvoiceViewPage() {
           });
         }
       })
-      .catch(() => { });
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, [id]);
 
+  useEffect(() => {
+    if (showEditModal || showPaymentModal) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "auto";
+    }
+    return () => {
+      document.body.style.overflow = "auto";
+    };
+  }, [showEditModal, showPaymentModal]);
+
   const getUpiQrUrl = (upiIdVal, nameVal, amountVal, invoiceNumVal) => {
-    const cleanUpi = encodeURIComponent(upiIdVal?.trim() || "8210539367@fam");
-    const cleanName = encodeURIComponent(nameVal?.trim() || "Webnex Labs");
-    const cleanAmount = Number(amountVal || 0).toFixed(2);
-    const cleanNote = encodeURIComponent(`Invoice ${invoiceNumVal || "Webnex"}`);
-    const upiString = `upi://pay?pa=${cleanUpi}&pn=${cleanName}&am=${cleanAmount}&cu=INR&tn=${cleanNote}`;
+    const params = new URLSearchParams({
+      pa: upiIdVal?.trim() || "8210539367@fam",
+      pn: nameVal?.trim() || "Webnex Labs",
+      cu: "INR",
+      tn: `Invoice ${invoiceNumVal || "Webnex"}`,
+    });
+    const amt = Number(amountVal || 0);
+    if (amt > 0) {
+      params.set("am", amt.toFixed(2));
+    }
+    const upiString = `upi://pay?${params.toString()}`;
     return `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(upiString)}&margin=1`;
   };
 
@@ -101,7 +136,12 @@ export default function InvoiceViewPage() {
   };
 
   const isFullySettled = invoice.status === "Paid" || (Number(invoice.balanceDue) <= 0 && (Number(invoice.amountPaid) > 0 || Number(invoice.discount) > 0));
-  const remainingDue = Number(invoice.balanceDue) !== undefined ? Number(invoice.balanceDue) : (invoice.status === "Paid" ? 0 : Number(invoice.totalAmount));
+  const remainingDue =
+    invoice.balanceDue !== undefined && invoice.balanceDue !== null && !isNaN(Number(invoice.balanceDue))
+      ? Number(invoice.balanceDue)
+      : invoice.status === "Paid"
+      ? 0
+      : Number(invoice.totalAmount || 0);
   const displayNotes =
     invoice.notes?.trim() ||
     (isFullySettled
@@ -155,7 +195,7 @@ export default function InvoiceViewPage() {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => (docCardRef.current?.print ? docCardRef.current.print() : window.print())}
             className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-void/60 border border-edge text-paper hover:bg-white/5 hover:border-cyan/40 font-semibold text-xs transition flex items-center gap-1.5 active:scale-[0.98]"
             title="Print invoice"
           >
@@ -165,14 +205,7 @@ export default function InvoiceViewPage() {
           <button
             type="button"
             disabled={downloadingPdf}
-            onClick={() => {
-              if (docCardRef.current?.downloadPdf) {
-                docCardRef.current.downloadPdf();
-              } else {
-                const directBtn = document.querySelector(".printable-document-actions button");
-                if (directBtn) directBtn.click();
-              }
-            }}
+            onClick={() => docCardRef.current?.downloadPdf?.()}
             className="px-3.5 sm:px-4 py-1.5 rounded-xl bg-grad-primary text-void font-bold text-xs shadow hover:brightness-110 transition flex items-center gap-1.5 disabled:opacity-50 active:scale-[0.98]"
           >
             <Download size={13} />
@@ -274,7 +307,7 @@ export default function InvoiceViewPage() {
                 </div>
                 {invoice.taxPercent > 0 && (
                   <div className="flex justify-between px-2">
-                    <span className="font-mono text-gray-500">Tax Vat ({invoice.taxPercent}%)</span>
+                    <span className="font-mono text-gray-500">GST ({invoice.taxPercent}%)</span>
                     <span className="font-mono font-semibold text-gray-900">
                       ₹{(invoice.subtotal * (invoice.taxPercent / 100)).toLocaleString()}
                     </span>

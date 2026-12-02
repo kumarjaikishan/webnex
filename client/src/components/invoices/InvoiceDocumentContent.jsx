@@ -132,7 +132,7 @@ const InvoiceDocumentContent = forwardRef(function InvoiceDocumentContent(
               </div>
               {invoice.taxPercent > 0 && (
                 <div className="flex justify-between px-2">
-                  <span className="font-mono text-gray-500">Tax Vat ({invoice.taxPercent}%)</span>
+                  <span className="font-mono text-gray-500">GST ({invoice.taxPercent}%)</span>
                   <span className="font-mono font-semibold text-gray-900">
                     ₹{(invoice.subtotal * (invoice.taxPercent / 100)).toLocaleString()}
                   </span>

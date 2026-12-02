@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import api from "../../api/client.js";
 import DocumentCard from "../../components/DocumentCard.jsx";
 import GearboxLoader from "../../components/GearboxLoader.jsx";
+import { toast } from "sonner";
 
 export default function WelcomeNoteViewPage() {
   const { id } = useParams();
@@ -11,26 +12,43 @@ export default function WelcomeNoteViewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const docCardRef = useRef(null);
+  const copyTimerRef = useRef(null);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
     api
       .get(`/notes/${id}`)
       .then((res) => {
-        setNote(res.data);
+        if (active) setNote(res.data);
       })
       .catch((err) => {
         console.error("Failed to load welcome note", err);
-        setError("Welcome note not found or inaccessible.");
+        if (active) setError("Welcome note not found or inaccessible.");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
   }, [id]);
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     if (!note?.message) return;
-    navigator.clipboard.writeText(note.message);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+    try {
+      await navigator.clipboard.writeText(note.message);
+      setCopied(true);
+      toast.success("Letter copied to clipboard");
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2500);
+    } catch {
+      toast.error("Could not copy to clipboard");
+    }
   };
 
   if (loading) {
@@ -60,7 +78,8 @@ export default function WelcomeNoteViewPage() {
   const clientName = note.clientName || "Client Name";
   const clientEmail = note.clientEmail || "";
   const projectTitle = note.projectTitle || "Custom Web Application";
-  const kickoffDate = note.kickoffDate || note.sentAt?.split("T")[0] || new Date().toISOString().split("T")[0];
+  const localToday = new Date().toLocaleDateString("en-CA");
+  const kickoffDate = note.kickoffDate || note.sentAt?.split("T")[0] || localToday;
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 space-y-6 print:p-0 print:m-0 print:max-w-full print:w-full print:space-y-0">
@@ -87,23 +106,17 @@ export default function WelcomeNoteViewPage() {
 
           <button
             type="button"
-            onClick={() => {
-              const cardEl = document.querySelector(".printable-document");
-              if (cardEl) {
-                import("../../utils/pdfExport.js").then(({ downloadElementAsPdf }) => {
-                  downloadElementAsPdf(cardEl, `Webnex_Labs_Welcome_Note_${clientName.replace(/\s+/g, "_")}.pdf`);
-                });
-              }
-            }}
-            className="px-4 py-2 rounded-xl bg-grad-primary text-void font-bold text-xs shadow hover:brightness-110 transition flex items-center gap-1.5"
+            disabled={downloadingPdf}
+            onClick={() => docCardRef.current?.downloadPdf?.()}
+            className="px-4 py-2 rounded-xl bg-grad-primary text-void font-bold text-xs shadow hover:brightness-110 transition flex items-center gap-1.5 disabled:opacity-50"
           >
-            <span>📥</span>
-            <span>Download PDF</span>
+            <span>{downloadingPdf ? "⏳" : "📥"}</span>
+            <span>{downloadingPdf ? "Generating PDF..." : "Download PDF"}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => (docCardRef.current?.print ? docCardRef.current.print() : window.print())}
             className="px-4 py-2 rounded-xl bg-panel border border-edge text-paper hover:bg-white/5 font-semibold text-xs transition flex items-center gap-1.5"
           >
             <span>🖨️</span>
@@ -115,9 +128,10 @@ export default function WelcomeNoteViewPage() {
       {/* Standalone Welcome Note Document View */}
       <DocumentCard
         ref={docCardRef}
+        onDownloadingChange={setDownloadingPdf}
         docType="WELCOME NOTE"
         docNumber={`WEL-${note.id.slice(0, 6).toUpperCase()}`}
-        date={note.sentAt?.split("T")[0] || new Date().toISOString().split("T")[0]}
+        date={note.sentAt?.split("T")[0] || localToday}
         secondaryDate={kickoffDate}
         secondaryDateLabel="Kickoff Date"
         clientName={clientName}

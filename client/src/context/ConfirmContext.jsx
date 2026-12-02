@@ -11,36 +11,45 @@ export function ConfirmProvider({ children }) {
     confirmText: "Confirm",
     cancelText: "Cancel",
     variant: "danger", // 'danger' | 'warning' | 'primary'
-    resolve: null,
   });
 
+  const resolveRef = useRef(null);
   const cancelButtonRef = useRef(null);
 
   const confirm = useCallback((options) => {
+    if (resolveRef.current) {
+      resolveRef.current(false);
+      resolveRef.current = null;
+    }
+    const opts = typeof options === "string" ? { message: options } : options || {};
     return new Promise((resolve) => {
+      resolveRef.current = resolve;
       setDialogState({
         isOpen: true,
-        title: options.title || (options.variant === "primary" ? "Confirm Action" : "Are you sure?"),
-        message: typeof options === "string" ? options : options.message || options.description || "",
-        confirmText: options.confirmText || (options.variant === "primary" ? "Confirm" : "Delete"),
-        cancelText: options.cancelText || "Cancel",
-        variant: options.variant || "danger",
-        resolve,
+        title: opts.title || (opts.variant === "primary" ? "Confirm Action" : "Are you sure?"),
+        message: opts.message || opts.description || "",
+        confirmText: opts.confirmText || (opts.variant === "primary" ? "Confirm" : "Delete"),
+        cancelText: opts.cancelText || "Cancel",
+        variant: opts.variant || "danger",
       });
     });
   }, []);
 
-  const handleConfirm = () => {
-    if (dialogState.resolve) dialogState.resolve(true);
+  const handleConfirm = useCallback(() => {
+    const fn = resolveRef.current;
+    resolveRef.current = null;
+    if (fn) fn(true);
     setDialogState((prev) => ({ ...prev, isOpen: false }));
-  };
+  }, []);
 
-  const handleCancel = () => {
-    if (dialogState.resolve) dialogState.resolve(false);
+  const handleCancel = useCallback(() => {
+    const fn = resolveRef.current;
+    resolveRef.current = null;
+    if (fn) fn(false);
     setDialogState((prev) => ({ ...prev, isOpen: false }));
-  };
+  }, []);
 
-  // Keyboard shortcut: Escape to cancel, Enter to confirm
+  // Keyboard shortcut: Escape to cancel
   useEffect(() => {
     if (!dialogState.isOpen) return;
 
@@ -52,13 +61,15 @@ export function ConfirmProvider({ children }) {
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    // Autofocus cancel button for safety
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       cancelButtonRef.current?.focus();
     }, 50);
 
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [dialogState.isOpen]);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [dialogState.isOpen, handleCancel]);
 
   const isDanger = dialogState.variant === "danger";
 

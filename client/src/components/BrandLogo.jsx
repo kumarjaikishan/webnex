@@ -54,17 +54,21 @@ export default function BrandLogo({
         strokeColor={strokeColor}
         fillColor={goldColor}
       />
-      <div className="flex flex-col justify-center leading-none">
+      <div className="inline-flex flex-col justify-center leading-none w-fit">
         <div className={`flex items-baseline gap-1.5 font-display font-black tracking-tight uppercase ${textSize}`}>
           <span className={textColor}>WEBNEX</span>
           <span style={{ color: goldColor }}>LABS</span>
         </div>
         {showTagline && (
-          <p
-            className={`${taglineSize} font-mono tracking-widest text-mist uppercase mt-1 select-none font-semibold`}
+          <div
+            className={`${taglineSize} flex items-center justify-between w-full font-mono tracking-widest text-mist uppercase mt-1 select-none font-semibold leading-none`}
           >
-            WEB • DESIGN • DEVELOPMENT
-          </p>
+            <span>WEB</span>
+            <span>•</span>
+            <span>DESIGN</span>
+            <span>•</span>
+            <span>DEVELOPMENT</span>
+          </div>
         )}
       </div>
     </div>

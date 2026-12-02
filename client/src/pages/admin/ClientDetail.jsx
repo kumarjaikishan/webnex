@@ -11,8 +11,6 @@ import {
   ArrowLeft,
   Send,
   Check,
-  Play,
-  Pause,
   Zap,
   ArrowUpRight,
   User,
@@ -37,6 +35,8 @@ export default function ClientDetail() {
   const confirm = useConfirm();
 
   const [client, setClient] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [contracts, setContracts] = useState([]);
   const [maintenance, setMaintenance] = useState([]);
   const [invoices, setInvoices] = useState([]);
@@ -44,6 +44,9 @@ export default function ClientDetail() {
   const [notes, setNotes] = useState([]);
 
   const [activeTab, setActiveTab] = useState("overview"); // "overview" | "maintenance" | "invoices" | "contracts" | "reminders" | "notes" | "profile"
+  const [submittingContract, setSubmittingContract] = useState(false);
+  const [submittingReminder, setSubmittingReminder] = useState(false);
+  const [submittingNote, setSubmittingNote] = useState(false);
   // Client Profile Edit Form State
   const [profileForm, setProfileForm] = useState({
     name: "",
@@ -75,14 +78,15 @@ export default function ClientDetail() {
   const [noteForm, setNoteForm] = useState({ type: "welcome", message: "" });
 
   async function load() {
+    setLoadError("");
     try {
       const [cRes, contractsRes, maintRes, invRes, remRes, notesRes] = await Promise.all([
         api.get(`/clients/${id}`),
-        api.get("/contracts"),
-        api.get("/maintenance"),
-        api.get("/invoices"),
-        api.get("/reminders"),
-        api.get("/notes"),
+        api.get("/contracts").catch(() => ({ data: [] })),
+        api.get("/maintenance").catch(() => ({ data: [] })),
+        api.get("/invoices").catch(() => ({ data: [] })),
+        api.get("/reminders").catch(() => ({ data: [] })),
+        api.get("/notes").catch(() => ({ data: [] })),
       ]);
 
       const clientData = cRes.data;
@@ -98,24 +102,42 @@ export default function ClientDetail() {
         });
       }
 
-      setContracts(contractsRes.data.filter((c) => c.clientId === id));
-      setMaintenance(maintRes.data.filter((m) => m.clientId === id));
+      setContracts((contractsRes.data || []).filter((c) => c.clientId === id));
+      setMaintenance((maintRes.data || []).filter((m) => m.clientId === id));
       setInvoices(
-        invRes.data.filter(
-          (inv) =>
-            inv.clientId === id ||
-            (clientData?.email && inv.clientEmail?.toLowerCase() === clientData.email.toLowerCase())
-        )
+        (invRes.data || [])
+          .filter(
+            (inv) =>
+              inv.clientId === id ||
+              (clientData?.email && inv.clientEmail?.toLowerCase() === clientData.email.toLowerCase())
+          )
+          .sort((a, b) => new Date(b.issueDate || b.createdAt || 0) - new Date(a.issueDate || a.createdAt || 0))
       );
-      setReminders(remRes.data.filter((x) => x.clientId === id));
-      setNotes(notesRes.data.filter((n) => n.clientId === id));
+      setReminders(
+        (remRes.data || [])
+          .filter((x) => x.clientId === id)
+          .sort((a, b) => String(a.dueDate || "9999-12-31").localeCompare(String(b.dueDate || "9999-12-31")))
+      );
+      setNotes(
+        (notesRes.data || [])
+          .filter((n) => n.clientId === id)
+          .sort((a, b) => new Date(b.sentAt || 0) - new Date(a.sentAt || 0))
+      );
     } catch (err) {
       console.error("Failed to load client details:", err);
+      setClient(null);
+      setLoadError(err?.response?.status === 404 ? "Client record not found." : "Failed to load client details.");
+    } finally {
+      setLoading(false);
     }
   }
 
   async function handleSaveProfile(e) {
     e.preventDefault();
+    if (profileForm.password && profileForm.password.trim().length > 0 && profileForm.password.trim().length < 6) {
+      toast.error("Password must be at least 6 characters.");
+      return;
+    }
     setSavingProfile(true);
     try {
       const payload = {
@@ -133,7 +155,6 @@ export default function ClientDetail() {
       setClient(res.data);
       toast.success("Client profile updated successfully!");
       setProfileForm((prev) => ({ ...prev, password: "" }));
-      load();
     } catch (err) {
       toast.error(err.response?.data?.error || "Failed to update client profile.");
     } finally {
@@ -142,20 +163,35 @@ export default function ClientDetail() {
   }
 
   useEffect(() => {
+    setLoading(true);
+    setClient(null);
+    setActiveTab("overview");
+    setShowMaintForm(false);
+    setEditingMaint(null);
+    setShowContractForm(false);
     load();
   }, [id]);
 
   // CONTRACT HANDLERS
   async function issueContract(e) {
     e.preventDefault();
+    if (submittingContract) return;
+    setSubmittingContract(true);
     try {
-      await api.post("/contracts", { ...contractForm, clientId: id, status: "sent" });
+      await api.post("/contracts", {
+        ...contractForm,
+        terms: contractForm.scope,
+        clientId: id,
+        status: "sent",
+      });
       setContractForm({ title: "", scope: "", amount: "" });
       setShowContractForm(false);
       toast.success("Contract issued successfully.");
       load();
     } catch (err) {
       toast.error(err.response?.data?.error || "Failed to issue contract.");
+    } finally {
+      setSubmittingContract(false);
     }
   }
 
@@ -319,6 +355,8 @@ export default function ClientDetail() {
   // REMINDER HANDLERS
   async function addReminder(e) {
     e.preventDefault();
+    if (submittingReminder) return;
+    setSubmittingReminder(true);
     try {
       await api.post("/reminders", { ...reminderForm, clientId: id });
       setReminderForm({ title: "", dueDate: "", type: "general" });
@@ -326,6 +364,8 @@ export default function ClientDetail() {
       load();
     } catch (err) {
       toast.error("Failed to add reminder.");
+    } finally {
+      setSubmittingReminder(false);
     }
   }
 
@@ -339,6 +379,13 @@ export default function ClientDetail() {
   }
 
   async function handleDeleteReminder(rId) {
+    const ok = await confirm({
+      title: "Delete Reminder",
+      message: "Are you sure you want to delete this reminder?",
+      confirmText: "Delete",
+      variant: "danger",
+    });
+    if (!ok) return;
     try {
       await api.delete(`/reminders/${rId}`);
       toast.success("Reminder deleted.");
@@ -351,22 +398,34 @@ export default function ClientDetail() {
   // NOTE HANDLERS
   async function sendNote(e) {
     e.preventDefault();
+    if (submittingNote) return;
+    setSubmittingNote(true);
     try {
       await api.post("/notes", {
         ...noteForm,
         clientId: id,
         clientName: client?.name,
         clientEmail: client?.email,
+        companyName: client?.company || "",
       });
       setNoteForm({ type: "welcome", message: "" });
       toast.success("Note sent successfully.");
       load();
     } catch (err) {
       toast.error("Failed to send note.");
+    } finally {
+      setSubmittingNote(false);
     }
   }
 
   async function handleDeleteNote(nId) {
+    const ok = await confirm({
+      title: "Delete Note",
+      message: "Are you sure you want to remove this note?",
+      confirmText: "Remove",
+      variant: "danger",
+    });
+    if (!ok) return;
     try {
       await api.delete(`/notes/${nId}`);
       toast.success("Note removed.");
@@ -376,7 +435,32 @@ export default function ClientDetail() {
     }
   }
 
-  if (!client) return <GearboxLoader label="Loading client details..." />;
+  if (loading) return <GearboxLoader label="Loading client details..." />;
+  if (loadError || !client) {
+    return (
+      <div className="p-10 text-center space-y-4 rounded-2xl border border-rose-500/30 bg-rose-500/5">
+        <p className="text-rose-300 text-sm">{loadError || "Client not found."}</p>
+        <div className="flex items-center justify-center gap-3">
+          <Link
+            to="/admin/clients"
+            className="px-4 py-2 rounded-xl border border-edge bg-panel text-xs font-mono text-paper hover:border-cyan transition"
+          >
+            ← Back to Clients
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              load();
+            }}
+            className="px-4 py-2 rounded-xl bg-cyan/15 border border-cyan/30 text-xs font-mono text-cyan hover:bg-cyan/25 transition"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const card = "rounded-2xl border border-edge bg-panel/80 backdrop-blur-xl p-6 shadow-lg";
   const input = "w-full rounded-xl bg-void border border-edge px-4 py-2.5 text-sm text-paper focus-ring outline-none transition";
@@ -511,7 +595,7 @@ export default function ClientDetail() {
       <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 border-b border-edge/80 [scrollbar-width:none]">
         {[
           { id: "overview", label: "All Sections", icon: LayoutDashboardIcon },
-          { id: "maintenance", label: "Maintenance", icon: Shield, badge: maintenance.length > 0 ? "Active" : null },
+          { id: "maintenance", label: "Maintenance", icon: Shield, badge: maintenance.some((m) => m.status === "active") ? "Active" : null },
           { id: "invoices", label: "Invoices", icon: CreditCard, count: invoices.length },
           { id: "contracts", label: "Contracts & Agreements", icon: FileText, count: contracts.length },
           { id: "reminders", label: "Reminders", icon: Check, count: reminders.filter((r) => !r.done).length },
@@ -534,14 +618,14 @@ export default function ClientDetail() {
               <Icon size={13} className={isActive ? "text-cyan" : "text-mist"} />
               <span>{tab.label}</span>
               {tab.count !== undefined && tab.count > 0 && (
-                <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono ${
+                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
                   isActive ? "bg-cyan/30 text-cyan" : "bg-void border border-edge text-mist"
                 }`}>
                   {tab.count}
                 </span>
               )}
               {tab.badge && (
-                <span className="px-1.5 py-0.2 rounded-md text-[9px] uppercase font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                <span className="px-1.5 py-0.5 rounded-md text-[9px] uppercase font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   {tab.badge}
                 </span>
               )}
@@ -862,10 +946,12 @@ export default function ClientDetail() {
                         "semi-yearly": "Semi-Yearly Website Care & Maintenance",
                         yearly: "Annual Website Care & Maintenance",
                       };
+                      const isDefaultTitle =
+                        !maintForm.planTitle || Object.values(titleByCycle).includes(maintForm.planTitle);
                       setMaintForm({
                         ...maintForm,
                         cycle,
-                        planTitle: titleByCycle[cycle] || maintForm.planTitle,
+                        planTitle: isDefaultTitle ? titleByCycle[cycle] || maintForm.planTitle : maintForm.planTitle,
                       });
                     }}
                   >

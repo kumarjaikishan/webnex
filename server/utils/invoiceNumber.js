@@ -31,31 +31,26 @@ export function getFinancialYearCode(date = new Date()) {
  * @param {string} prefix - default 'INV' (or 'INV-MNT' if desired)
  * @returns {string} next formatted invoice number
  */
-export function generateNextInvoiceNumber(existingInvoices = [], prefix = "INV") {
-  const fyCode = getFinancialYearCode();
+export function generateNextInvoiceNumber(existingInvoices = [], prefix = "INV", referenceDate = new Date()) {
+  const refDate = referenceDate instanceof Date && !isNaN(referenceDate.getTime()) ? referenceDate : new Date();
+  const fyCode = getFinancialYearCode(refDate);
   const patternPrefix = `${prefix}-${fyCode}-`;
 
-  // Find all used sequence numbers in this pattern
-  const usedSeqs = new Set();
+  let maxSeq = 0;
   for (const inv of existingInvoices) {
     if (inv && typeof inv.invoiceNumber === "string") {
       const numStr = inv.invoiceNumber.trim();
       if (numStr.startsWith(patternPrefix)) {
         const seqPart = numStr.slice(patternPrefix.length);
-        const parsed = parseInt(seqPart, 10);
-        if (!isNaN(parsed) && parsed > 0) {
-          usedSeqs.add(parsed);
+        if (/^\d+$/.test(seqPart)) {
+          const parsed = parseInt(seqPart, 10);
+          if (parsed > maxSeq) maxSeq = parsed;
         }
       }
     }
   }
 
-  // Find the smallest available sequence number (fills gaps when an invoice is deleted)
-  let nextSeq = 1;
-  while (usedSeqs.has(nextSeq)) {
-    nextSeq++;
-  }
-
-  const paddedSeq = String(nextSeq).padStart(3, "0");
+  const nextSeq = maxSeq + 1;
+  const paddedSeq = String(nextSeq).padStart(4, "0");
   return `${patternPrefix}${paddedSeq}`;
 }

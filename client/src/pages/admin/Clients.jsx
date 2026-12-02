@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import api from "../../api/client.js";
 import GearboxLoader from "../../components/GearboxLoader.jsx";
 import { toast } from "sonner";
 import { useConfirm } from "../../context/ConfirmContext.jsx";
-import { Plus, Eye, Trash2, Search, X, Shield, Building, Mail, User } from "lucide-react";
+import { Plus, Eye, Trash2, Search, X, Shield, Building, Mail, User, Edit2 } from "lucide-react";
 
 export default function Clients() {
   const confirm = useConfirm();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
 
   // Modal State
@@ -20,9 +22,14 @@ export default function Clients() {
   const [error, setError] = useState("");
 
   function load() {
+    setLoadError("");
     api.get("/clients")
       .then((r) => setClients(r.data || []))
-      .catch((err) => console.error("Failed to load clients", err))
+      .catch((err) => {
+        console.error("Failed to load clients", err);
+        setLoadError("Failed to load clients directory.");
+        toast.error("Failed to load clients directory.");
+      })
       .finally(() => setLoading(false));
   }
 
@@ -30,17 +37,20 @@ export default function Clients() {
     load();
   }, []);
 
-  // Lock scroll when modal is active
+  // Lock scroll & Escape key when modal is active
   useEffect(() => {
-    if (showModal) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "auto";
-    }
-    return () => {
-      document.body.style.overflow = "auto";
+    if (!showModal) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape" && !submitting) closeModal();
     };
-  }, [showModal]);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [showModal, submitting]);
 
   const openAddModal = () => {
     setEditingClient(null);
@@ -72,33 +82,41 @@ export default function Clients() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
-    setSubmitting(true);
+    const cleanName = form.name.trim();
+    const cleanEmail = form.email.trim();
+    const cleanCompany = form.company.trim();
+    if (!cleanName || !cleanEmail) {
+      setError("Name and email are required.");
+      return;
+    }
+    if (!editingClient && form.password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
 
+    setSubmitting(true);
     try {
       if (editingClient) {
-        // Update Client Info
         const payload = {
-          name: form.name,
-          email: form.email,
-          company: form.company,
+          name: cleanName,
+          email: cleanEmail,
+          company: cleanCompany,
         };
         await api.put(`/clients/${editingClient.id}`, payload);
-        toast.success(`Client ${form.name} updated successfully`);
+        toast.success(`Client ${cleanName} updated successfully`);
       } else {
-        // Create New Client
         await api.post("/clients", {
-          name: form.name,
-          email: form.email,
-          company: form.company,
+          name: cleanName,
+          email: cleanEmail,
+          company: cleanCompany,
           password: form.password,
         });
-        toast.success(`Client ${form.name} added successfully`);
+        toast.success(`Client ${cleanName} added successfully`);
       }
       closeModal();
       load();
     } catch (err) {
       setError(err.response?.data?.error || "Could not save client.");
-      toast.error(err.response?.data?.error || "Could not save client.");
     } finally {
       setSubmitting(false);
     }
@@ -190,6 +208,17 @@ export default function Clients() {
             <div className="p-8">
               <GearboxLoader label="Loading clients directory..." />
             </div>
+          ) : loadError ? (
+            <div className="p-10 text-center space-y-3">
+              <p className="text-rose-300 text-sm">{loadError}</p>
+              <button
+                type="button"
+                onClick={load}
+                className="px-4 py-2 rounded-xl border border-edge bg-void text-xs font-mono text-paper hover:border-cyan transition"
+              >
+                Retry
+              </button>
+            </div>
           ) : filteredClients.length === 0 ? (
             <div className="p-10 text-center space-y-3">
               <p className="text-mist text-sm">
@@ -248,14 +277,31 @@ export default function Clients() {
                   {/* 4. Status Column */}
                   <div className="flex md:justify-center items-center shrink-0">
                     <span className="text-[10px] text-mist/60 uppercase font-mono mr-2 md:hidden">Status:</span>
-                    <span className="text-[11px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-semibold inline-flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      <span>Active</span>
-                    </span>
+                    {c.status === "inactive" ? (
+                      <span className="text-[11px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 font-semibold inline-flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                        <span>Inactive</span>
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-mono uppercase px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-semibold inline-flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        <span>Active</span>
+                      </span>
+                    )}
                   </div>
 
                   {/* 5. Actions Column */}
                   <div className="flex items-center justify-end gap-2 shrink-0">
+                    {/* Edit Client Button */}
+                    <button
+                      type="button"
+                      onClick={(e) => openEditModal(c, e)}
+                      title="Edit Client"
+                      className="p-1.5 rounded-xl border border-edge bg-void/60 hover:bg-cyan/10 hover:border-cyan/30 hover:text-cyan text-mist transition flex items-center justify-center"
+                    >
+                      <Edit2 size={13} />
+                    </button>
+
                     {/* View Client Details Button */}
                     <Link
                       to={`/admin/clients/${c.id}`}
@@ -268,6 +314,7 @@ export default function Clients() {
 
                     {/* Delete Client Button */}
                     <button
+                      type="button"
                       onClick={(e) => handleDeleteClient(c, e)}
                       title="Delete Client Record"
                       className="p-1.5 rounded-xl border border-edge bg-void/60 hover:bg-red-500/10 hover:border-red-500/30 hover:text-red-400 text-mist transition flex items-center justify-center"
@@ -283,11 +330,12 @@ export default function Clients() {
       </div>
 
       {/* POPUP MODAL: ADD / EDIT CLIENT */}
-      {showModal && (
-        <div
-          className="fixed inset-0 z-50 bg-void/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
-          onClick={closeModal}
-        >
+      {showModal &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] bg-void/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+            onClick={() => !submitting && closeModal()}
+          >
           <div
             className="relative w-full max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto overflow-x-hidden rounded-2xl bg-panel border border-edge border-t-2 border-t-cyan shadow-2xl p-6 sm:p-7"
             onClick={(e) => e.stopPropagation()}
@@ -421,7 +469,8 @@ export default function Clients() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

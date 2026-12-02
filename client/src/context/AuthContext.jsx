@@ -11,13 +11,38 @@ export function AuthProvider({ children }) {
     const token = localStorage.getItem("devfolio_token");
     if (!token) {
       setLoading(false);
-      return;
+    } else {
+      api
+        .get("/auth/me")
+        .then((res) => {
+          if (res.data?.user?.id) {
+            setUser(res.data.user);
+          } else {
+            localStorage.removeItem("devfolio_token");
+            setUser(null);
+          }
+        })
+        .catch((err) => {
+          if (err?.response?.status === 401 || err?.response?.status === 403) {
+            localStorage.removeItem("devfolio_token");
+            setUser(null);
+          }
+        })
+        .finally(() => setLoading(false));
     }
-    api
-      .get("/auth/me")
-      .then((res) => setUser(res.data.user))
-      .catch(() => localStorage.removeItem("devfolio_token"))
-      .finally(() => setLoading(false));
+
+    const handleUnauthorized = () => setUser(null);
+    const handleStorage = (e) => {
+      if (e.key === "devfolio_token" && !e.newValue) {
+        setUser(null);
+      }
+    };
+    window.addEventListener("webnex:unauthorized", handleUnauthorized);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener("webnex:unauthorized", handleUnauthorized);
+      window.removeEventListener("storage", handleStorage);
+    };
   }, []);
 
   async function login(email, password) {

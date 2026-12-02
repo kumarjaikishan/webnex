@@ -1,8 +1,23 @@
 import { useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 import api from "../../api/client.js";
-import StatCard from "../../components/StatCard.jsx";
-import { Calendar, DollarSign, Users, MessageSquare, Bell, ArrowUpRight } from "lucide-react";
+import GearboxLoader from "../../components/GearboxLoader.jsx";
+import { ArrowUpRight, AlertTriangle } from "lucide-react";
+
+function getLocalMonthStr(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+function getMonthlyEquivalent(amount, cycle = "monthly") {
+  const val = Number(amount || 0);
+  const c = String(cycle || "monthly").toLowerCase();
+  if (c === "quarterly") return val / 3;
+  if (c === "semi-yearly" || c === "semi-annually" || c === "half-yearly") return val / 6;
+  if (c === "yearly" || c === "annually") return val / 12;
+  return val;
+}
 
 export default function Overview() {
   const [clients, setClients] = useState([]);
@@ -10,70 +25,92 @@ export default function Overview() {
   const [maintenance, setMaintenance] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [inquiries, setInquiries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [period, setPeriod] = useState("all"); // "month" | "year" | "all"
 
   useEffect(() => {
+    let active = true;
     Promise.all([
-      api.get("/clients").then((r) => setClients(r.data || [])),
-      api.get("/reminders").then((r) => setReminders(r.data || [])),
-      api.get("/maintenance").then((r) => setMaintenance(r.data || [])),
-      api.get("/invoices").then((r) => setInvoices(r.data || [])),
-      api.get("/contact").then((r) => setInquiries(r.data || [])).catch(() => {}),
-    ]);
+      api.get("/clients"),
+      api.get("/reminders"),
+      api.get("/maintenance"),
+      api.get("/invoices"),
+      api.get("/contact").catch(() => ({ data: [] })),
+    ])
+      .then(([cRes, rRes, mRes, iRes, msgRes]) => {
+        if (!active) return;
+        setClients(cRes.data || []);
+        setReminders(rRes.data || []);
+        setMaintenance(mRes.data || []);
+        setInvoices(iRes.data || []);
+        setInquiries(msgRes.data || []);
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error("Failed to load overview metrics:", err);
+        setLoadError("Unable to load some dashboard metrics. Please refresh.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const now = new Date();
-  const currentMonthStr = now.toISOString().substring(0, 7); // "YYYY-MM"
-  const currentYearStr = String(now.getFullYear()); // "YYYY"
+  const currentMonthStr = getLocalMonthStr();
+  const currentYearStr = String(new Date().getFullYear());
 
   // Filter records based on selected period
   const filteredData = useMemo(() => {
     const isDateInPeriod = (dateStr) => {
-      if (!dateStr) return false;
+      if (typeof dateStr !== "string" || !dateStr) return false;
       if (period === "all") return true;
       if (period === "month") return dateStr.startsWith(currentMonthStr);
       if (period === "year") return dateStr.startsWith(currentYearStr);
       return true;
     };
 
-    // Filtered Invoices
     const periodInvoices = invoices.filter((inv) =>
       isDateInPeriod(inv.issueDate || inv.createdAt)
     );
 
-    // Total Revenue Collected (from Paid / Partially Paid amounts in this period)
-    const collectedRevenue = periodInvoices.reduce((sum, inv) => {
-      const paid = Number(inv.amountPaid) !== undefined ? Number(inv.amountPaid) : (inv.status === "Paid" ? Number(inv.totalAmount || 0) : 0);
-      return sum + (Number(paid) || 0);
-    }, 0);
+    const getPaid = (inv) =>
+      inv.amountPaid !== undefined && inv.amountPaid !== null && !isNaN(Number(inv.amountPaid))
+        ? Number(inv.amountPaid)
+        : inv.status === "Paid"
+        ? Number(inv.totalAmount || 0)
+        : 0;
 
-    // Total Maintenance Revenue Collected
+    const getDue = (inv) =>
+      inv.balanceDue !== undefined && inv.balanceDue !== null && !isNaN(Number(inv.balanceDue))
+        ? Number(inv.balanceDue)
+        : inv.status === "Paid"
+        ? 0
+        : Number(inv.totalAmount || 0);
+
+    const collectedRevenue = periodInvoices.reduce((sum, inv) => sum + getPaid(inv), 0);
+
     const maintenanceCollected = periodInvoices
-      .filter((inv) => inv.isMaintenance || inv.projectTitle?.toLowerCase().includes("maintenance") || inv.invoiceNumber?.includes("MNT"))
-      .reduce((sum, inv) => {
-        const paid = Number(inv.amountPaid) !== undefined ? Number(inv.amountPaid) : (inv.status === "Paid" ? Number(inv.totalAmount || 0) : 0);
-        return sum + (Number(paid) || 0);
-      }, 0);
+      .filter((inv) => inv.isMaintenance || inv.invoiceNumber?.includes("MNT"))
+      .reduce((sum, inv) => sum + getPaid(inv), 0);
 
-    // Pending Uncollected Revenue
-    const pendingRevenue = periodInvoices.reduce((sum, inv) => {
-      const due = Number(inv.balanceDue) !== undefined ? Number(inv.balanceDue) : (inv.status === "Paid" ? 0 : Number(inv.totalAmount || 0));
-      return sum + (Number(due) || 0);
-    }, 0);
+    const pendingRevenue = periodInvoices.reduce((sum, inv) => sum + getDue(inv), 0);
 
-    // Active Monthly Retainer Value (MRR) from active maintenance plans
-    const activeMRR = maintenance
-      .filter((m) => m.status === "active")
-      .reduce((sum, m) => sum + Number(m.amount || 0), 0);
+    const activeMRR = Math.round(
+      maintenance
+        .filter((m) => m.status === "active")
+        .reduce((sum, m) => sum + getMonthlyEquivalent(m.amount, m.cycle), 0)
+    );
 
-    // Filtered Inquiries
     const periodInquiries = inquiries.filter((msg) =>
       isDateInPeriod(msg.receivedAt || msg.createdAt)
     );
 
-    // Filtered Clients (created in period or all active)
+    const activeClientsAll = clients.filter((c) => c.status !== "inactive");
     const periodClients = period === "all"
-      ? clients
+      ? activeClientsAll
       : clients.filter((c) => isDateInPeriod(c.createdAt));
 
     return {
@@ -81,14 +118,31 @@ export default function Overview() {
       maintenanceCollected,
       pendingRevenue,
       activeMRR,
-      invoicesCount: periodInvoices.length,
-      paidInvoicesCount: periodInvoices.filter((i) => i.status === "Paid").length,
       inquiriesCount: periodInquiries.length,
-      clientsCount: period === "all" ? clients.length : periodClients.length,
+      clientsCount: periodClients.length,
     };
   }, [invoices, inquiries, clients, maintenance, period, currentMonthStr, currentYearStr]);
 
-  const openReminders = reminders.filter((r) => !r.done);
+  const sortedInquiries = useMemo(
+    () => [...inquiries].sort((a, b) => new Date(b.receivedAt || 0) - new Date(a.receivedAt || 0)),
+    [inquiries]
+  );
+
+  const openReminders = useMemo(
+    () =>
+      reminders
+        .filter((r) => !r.done)
+        .sort((a, b) => String(a.dueDate || "9999-12-31").localeCompare(String(b.dueDate || "9999-12-31"))),
+    [reminders]
+  );
+
+  if (loading) {
+    return (
+      <div className="py-20">
+        <GearboxLoader label="Loading dashboard overview..." />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -140,18 +194,24 @@ export default function Overview() {
       </div>
 
       {/* Primary Financial & Core Metrics */}
+      {loadError && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono flex items-center gap-2">
+          <AlertTriangle size={14} />
+          <span>{loadError}</span>
+        </div>
+      )}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="rounded-2xl border border-edge bg-panel p-5 space-y-1">
           <div className="flex items-center justify-between">
             <span className="font-mono text-[11px] text-mist uppercase tracking-wider">
-              {period === "month" ? "Maintenance Paid (This Month)" : period === "year" ? "Maintenance Paid (This Year)" : "Total Maintenance Paid"}
+              Active Retainer MRR
             </span>
           </div>
           <p className="font-display text-2xl sm:text-3xl font-bold text-cyan">
-            ₹{filteredData.maintenanceCollected.toLocaleString()}
+            ₹{filteredData.activeMRR.toLocaleString("en-IN")}/mo
           </p>
           <p className="text-[10px] font-mono text-mist">
-            Active Retainer MRR: ₹{filteredData.activeMRR.toLocaleString()}/mo
+            ₹{filteredData.maintenanceCollected.toLocaleString("en-IN")} collected (included in total)
           </p>
         </div>
 
@@ -160,10 +220,10 @@ export default function Overview() {
             Total Revenue Collected
           </span>
           <p className="font-display text-2xl sm:text-3xl font-bold text-emerald-400">
-            ₹{filteredData.collectedRevenue.toLocaleString()}
+            ₹{filteredData.collectedRevenue.toLocaleString("en-IN")}
           </p>
           <p className="text-[10px] font-mono text-mist">
-            {filteredData.paidInvoicesCount} of {filteredData.invoicesCount} invoices paid
+            ₹{Math.max(0, filteredData.collectedRevenue - filteredData.maintenanceCollected).toLocaleString("en-IN")} projects + ₹{filteredData.maintenanceCollected.toLocaleString("en-IN")} maintenance
           </p>
         </div>
 
@@ -172,7 +232,7 @@ export default function Overview() {
             Pending / Due Invoices
           </span>
           <p className="font-display text-2xl sm:text-3xl font-bold text-amber-400">
-            ₹{filteredData.pendingRevenue.toLocaleString()}
+            ₹{filteredData.pendingRevenue.toLocaleString("en-IN")}
           </p>
           <p className="text-[10px] font-mono text-mist">
             Awaiting client settlement
@@ -220,7 +280,7 @@ export default function Overview() {
           </Link>
         </div>
         <div className="rounded-2xl border border-edge bg-panel divide-y divide-edge">
-          {inquiries.slice(0, 4).map((msg) => (
+          {sortedInquiries.slice(0, 4).map((msg) => (
             <div key={msg.id} className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-paper">{msg.name} <span className="text-mist font-normal font-mono text-xs">({msg.businessType || "Inquiry"})</span></p>
@@ -231,7 +291,7 @@ export default function Overview() {
               </span>
             </div>
           ))}
-          {inquiries.length === 0 && (
+          {sortedInquiries.length === 0 && (
             <p className="px-5 py-6 text-sm text-mist">No contact form inquiries yet.</p>
           )}
         </div>
@@ -250,12 +310,12 @@ export default function Overview() {
           {openReminders.slice(0, 6).map((r) => {
             const client = clients.find((c) => c.id === r.clientId);
             return (
-              <div key={r.id} className="px-5 py-4 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium">{r.title}</p>
+              <div key={r.id} className="px-5 py-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-paper truncate">{r.title}</p>
                   <p className="font-mono text-xs text-mist">{client?.name || "General Reminder"}</p>
                 </div>
-                <span className="font-mono text-xs text-cyan">{r.dueDate}</span>
+                <span className="font-mono text-xs text-cyan shrink-0">{r.dueDate}</span>
               </div>
             );
           })}

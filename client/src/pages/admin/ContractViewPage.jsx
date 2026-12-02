@@ -81,17 +81,26 @@ export default function ContractViewPage() {
   const docCardRef = React.useRef(null);
 
   useEffect(() => {
-    Promise.all([api.get(`/contracts/${id}`), api.get("/clients")])
+    let active = true;
+    setLoading(true);
+    setError(null);
+    Promise.all([api.get(`/contracts/${id}`), api.get("/clients").catch(() => ({ data: [] }))])
       .then(([contractRes, clientsRes]) => {
+        if (!active) return;
         setContract(contractRes.data);
         const cl = (clientsRes.data || []).find((c) => c.id === contractRes.data?.clientId);
         setClient(cl || null);
       })
       .catch((err) => {
         console.error("Failed to load agreement", err);
-        setError("Agreement not found or inaccessible.");
+        if (active) setError("Agreement not found or inaccessible.");
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   if (loading) {
@@ -136,14 +145,7 @@ export default function ContractViewPage() {
           <button
             type="button"
             disabled={downloadingPdf}
-            onClick={() => {
-              if (docCardRef.current?.downloadPdf) {
-                docCardRef.current.downloadPdf();
-              } else {
-                const directBtn = document.querySelector(".printable-document-actions button");
-                if (directBtn) directBtn.click();
-              }
-            }}
+            onClick={() => docCardRef.current?.downloadPdf?.()}
             className="px-4 py-2 rounded-xl bg-grad-primary text-void font-bold text-xs shadow hover:brightness-110 transition flex items-center gap-1.5 disabled:opacity-50"
           >
             <span>{downloadingPdf ? "⏳" : "📥"}</span>
@@ -151,7 +153,7 @@ export default function ContractViewPage() {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => (docCardRef.current?.print ? docCardRef.current.print() : window.print())}
             className="px-4 py-2 rounded-xl bg-panel border border-edge text-paper hover:bg-white/5 font-semibold text-xs transition flex items-center gap-1.5"
           >
             <span>🖨️</span> Print
@@ -165,7 +167,7 @@ export default function ContractViewPage() {
         onDownloadingChange={setDownloadingPdf}
         docType="AGREEMENT"
         docNumber={`AGR-${contract.id.slice(0, 6).toUpperCase()}`}
-        date={contract.issuedAt?.split("T")[0] || new Date().toISOString().split("T")[0]}
+        date={contract.issuedAt?.split("T")[0] || new Date().toLocaleDateString("en-CA")}
         clientName={clientName}
         clientEmail={clientEmail}
         projectTitle={contract.title}

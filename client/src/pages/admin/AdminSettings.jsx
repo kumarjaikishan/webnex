@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import api from "../../api/client.js";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext.jsx";
-import { Sparkles, ToggleLeft, ToggleRight } from "lucide-react";
+import { Sparkles } from "lucide-react";
 
 export default function AdminSettings() {
   const { user } = useAuth();
@@ -27,11 +27,11 @@ export default function AdminSettings() {
     accountNumber: "39001234567",
     ifscCode: "SBIN0001234",
   });
+  const [loadingSettings, setLoadingSettings] = useState(true);
   const [savingBank, setSavingBank] = useState(false);
 
   useEffect(() => {
-    // Fetch global site settings
-    api.get("/settings")
+    api.get("/settings/admin")
       .then((res) => {
         if (res.data?.hero3DStyle !== undefined) {
           setHero3DStyle(res.data.hero3DStyle);
@@ -42,14 +42,19 @@ export default function AdminSettings() {
           setBackgroundStyle(res.data.backgroundStyle);
         }
         if (res.data?.paymentDetails) {
-          setBankSettings(res.data.paymentDetails);
+          setBankSettings((prev) => ({ ...prev, ...res.data.paymentDetails }));
         }
       })
-      .catch((err) => console.error("Failed to load settings:", err));
+      .catch((err) => {
+        console.error("Failed to load settings:", err);
+        toast.error("Failed to load saved settings.");
+      })
+      .finally(() => setLoadingSettings(false));
   }, []);
 
   async function handleSaveBankSettings(e) {
     e.preventDefault();
+    if (loadingSettings || savingBank) return;
     setSavingBank(true);
     try {
       await api.post("/settings", {
@@ -64,7 +69,7 @@ export default function AdminSettings() {
   }
 
   async function handleSelectHeroStyle(newStyle) {
-    if (newStyle === hero3DStyle) return;
+    if (savingFlag || newStyle === hero3DStyle) return;
     const oldStyle = hero3DStyle;
     setHero3DStyle(newStyle);
     setSavingFlag(true);
@@ -73,6 +78,7 @@ export default function AdminSettings() {
         hero3DStyle: newStyle,
         showGhost: newStyle !== "none",
       });
+      localStorage.setItem("webnex_hero_3d_style", newStyle);
       const names = {
         cyber_bot: "🤖 Animated 3D Cyber Robot",
         cyber_fox_3d: "🦊 Animated 3D Cyber Fox",
@@ -136,6 +142,10 @@ export default function AdminSettings() {
         currentPassword,
         newPassword,
       });
+
+      if (res.data?.token) {
+        localStorage.setItem("devfolio_token", res.data.token);
+      }
 
       setStatus({ type: "success", message: res.data.message || "Password updated successfully!" });
       toast.success("Password changed successfully!");

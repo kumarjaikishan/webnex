@@ -1,5 +1,5 @@
-import { useState, useEffect, lazy, Suspense } from "react";
-import { Routes, Route } from "react-router-dom";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
+import { Routes, Route, useLocation } from "react-router-dom";
 import api from "./api/client.js";
 import Navbar from "./components/Navbar.jsx";
 import Footer from "./components/Footer.jsx";
@@ -51,10 +51,18 @@ const ClientLayout = lazy(() => import("./pages/client/ClientLayout.jsx"));
 const ClientOverview = lazy(() => import("./pages/client/ClientOverview.jsx"));
 
 export default function App() {
-  const [isLoading, setIsLoading] = useState(true);
+  const location = useLocation();
+  const isAdminRoute = location.pathname.startsWith("/admin");
+  const isPortalRoute = location.pathname.startsWith("/portal");
+
+  const [isLoading, setIsLoading] = useState(() => !isAdminRoute && !isPortalRoute);
   const [backgroundStyle, setBackgroundStyle] = useState(() => {
-    return localStorage.getItem("webnex_background_style") || "warp_speed";
+    return localStorage.getItem("webnex_background_style") || "cyber_grid";
   });
+
+  const handleLoaderFinish = useCallback(() => {
+    setIsLoading(false);
+  }, []);
 
   useEffect(() => {
     // Initial fetch from settings via configured Axios client
@@ -81,7 +89,7 @@ export default function App() {
   return (
     <ConfirmProvider>
       <div className="min-h-screen flex flex-col relative [overflow-x:clip]">
-        {isLoading && <WebnexLoader onFinish={() => setIsLoading(false)} />}
+        {isLoading && <WebnexLoader onFinish={handleLoaderFinish} />}
         <ScrollRestoreManager />
         <Toaster
           position="top-right"
@@ -104,8 +112,8 @@ export default function App() {
             },
           }}
         />
-        {/* Full-Page Fixed Ambient Particle & 3D Halo Canvas */}
-        <ParticleBackground style={backgroundStyle} />
+        {/* Full-Page Fixed Ambient Particle & 3D Halo Canvas (paused on /admin for crisp CRM & PDF performance) */}
+        {!isAdminRoute && <ParticleBackground style={backgroundStyle} />}
 
         <div className="relative z-10 flex flex-col min-h-screen">
           <Navbar />
@@ -156,6 +164,7 @@ export default function App() {
                   <Route path="projects" element={<AdminProjects />} />
                   <Route path="inquiries" element={<ContactInquiries />} />
                   <Route path="settings" element={<AdminSettings />} />
+                  <Route path="*" element={<NotFoundPage />} />
                 </Route>
 
                 {/* Client Protected Routes */}

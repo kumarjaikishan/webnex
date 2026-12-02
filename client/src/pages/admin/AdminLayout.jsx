@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { LayoutDashboard, Mail, Users, FileText, FileCheck, HeartHandshake, Bell, StickyNote, Wrench, FolderGit2, Settings, ChevronDown, ChevronUp } from "lucide-react";
+import { useState, useEffect } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { LayoutDashboard, Mail, Users, FileText, FileCheck, HeartHandshake, Bell, StickyNote, Wrench, FolderGit2, Settings, ChevronDown, ChevronUp, LogOut } from "lucide-react";
 import { WebnexLogoIcon } from "../../components/BrandLogo.jsx";
+import { useAuth } from "../../context/AuthContext.jsx";
 
 const navItems = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
@@ -20,10 +21,23 @@ const navItems = [
 export default function AdminLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
 
   const currentTab = navItems.find((item) =>
-    item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
+    item.end
+      ? location.pathname === item.to || location.pathname === `${item.to}/`
+      : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
   ) || navItems[0];
+
+  function handleLogout() {
+    logout();
+    navigate("/login", { replace: true });
+  }
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-6 sm:py-8 grid md:grid-cols-[240px_1fr] lg:grid-cols-[250px_1fr] gap-6 sm:gap-8 items-start print:m-0 print:p-0 print:w-full print:max-w-full print:block print:border-0">
@@ -37,6 +51,8 @@ export default function AdminLayout() {
             </span>
           </div>
           <button
+            type="button"
+            aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-void/60 border border-edge text-xs font-mono text-mist hover:text-paper transition"
           >
@@ -47,7 +63,7 @@ export default function AdminLayout() {
 
         {/* Collapsible Mobile Menu */}
         {mobileMenuOpen && (
-          <div className="grid grid-cols-2 gap-2 bg-panel border border-edge p-3 rounded-2xl animate-in fade-in slide-in-from-top-2 shadow-xl">
+          <div className="grid grid-cols-2 gap-2 bg-panel border border-edge p-3 rounded-2xl shadow-xl">
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -98,7 +114,7 @@ export default function AdminLayout() {
       {/* DESKTOP SIDEBAR */}
       <aside className="hidden md:block space-y-1.5 bg-panel border border-edge p-4 rounded-2xl sticky top-20 self-start max-h-[calc(100vh-6rem)] overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] no-print">
         <div className="px-3 pb-3 mb-2 border-b border-edge/60 flex items-center gap-2.5">
-          <WebnexLogoIcon className="w-5 h-6.5 drop-shadow-[0_0_8px_rgba(245,184,66,0.3)]" />
+          <WebnexLogoIcon className="w-5 h-7 drop-shadow-[0_0_8px_rgba(245,184,66,0.3)]" />
           <div>
             <div className="flex items-baseline gap-1 font-display text-xs font-black tracking-wider uppercase">
               <span className="text-white">WEBNEX</span>
@@ -127,6 +143,21 @@ export default function AdminLayout() {
             </NavLink>
           );
         })}
+
+        <div className="pt-3 mt-3 border-t border-edge/60 px-2 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-paper truncate">{user?.name || "Admin"}</p>
+            <p className="text-[10px] font-mono text-mist truncate">{user?.email || ""}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Sign out"
+            className="p-2 rounded-lg text-mist hover:text-rose-400 hover:bg-rose-500/10 transition shrink-0"
+          >
+            <LogOut size={15} />
+          </button>
+        </div>
       </aside>
 
       {/* MAIN VIEW AREA */}

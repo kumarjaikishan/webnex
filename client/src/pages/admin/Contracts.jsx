@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import api from "../../api/client.js";
 import { toast } from "sonner";
 import { useConfirm } from "../../context/ConfirmContext.jsx";
@@ -67,6 +67,8 @@ export default function Contracts() {
   const [contracts, setContracts] = useState([]);
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingContract, setEditingContract] = useState(null);
 
@@ -86,26 +88,34 @@ export default function Contracts() {
   }, []);
 
   useEffect(() => {
-    if (showModal || editingContract) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "auto";
-    }
+    if (!showModal && !editingContract) return;
+    document.body.style.overflow = "hidden";
+    const onKey = (e) => {
+      if (e.key === "Escape" && !submitting) {
+        setShowModal(false);
+        setEditingContract(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = "auto";
+      window.removeEventListener("keydown", onKey);
     };
-  }, [showModal, editingContract]);
+  }, [showModal, editingContract, submitting]);
 
   async function fetchData() {
+    setLoadError("");
     try {
       const [cRes, clRes] = await Promise.all([
         api.get("/contracts"),
-        api.get("/clients"),
+        api.get("/clients").catch(() => ({ data: [] })),
       ]);
       setContracts(cRes.data || []);
       setClients(clRes.data || []);
     } catch (err) {
       console.error("Failed to load contracts or clients", err);
+      setLoadError("Failed to load agreements.");
+      toast.error("Failed to load agreements.");
     } finally {
       setLoading(false);
     }
@@ -119,25 +129,33 @@ export default function Contracts() {
         .replace("[Client Name]", client.name)
         .replace("[Client Email]", client.email);
       setTerms(updatedTerms);
+    } else {
+      setTerms(DEFAULT_AGREEMENT_TERMS);
     }
   }
 
   async function handleCreateAgreement(e) {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await api.post("/contracts", {
-        title,
+        title: title.trim(),
         clientId,
         amount: 0,
         terms,
         status: "sent",
       });
+      toast.success("Agreement created successfully!");
       setShowModal(false);
+      setClientId("");
       setTitle("Software Development and Maintenance Agreement");
       setTerms(DEFAULT_AGREEMENT_TERMS);
       fetchData();
     } catch (err) {
-      alert("Failed to create contract/agreement");
+      toast.error(err.response?.data?.error || "Failed to create agreement");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -151,19 +169,23 @@ export default function Contracts() {
 
   async function handleUpdateAgreement(e) {
     e.preventDefault();
-    if (!editingContract) return;
+    if (!editingContract || submitting) return;
+    setSubmitting(true);
     try {
       await api.put(`/contracts/${editingContract.id}`, {
-        title: editTitle,
+        title: editTitle.trim(),
         clientId: editClientId,
-        amount: 0,
+        amount: editingContract.amount ?? 0,
         terms: editTerms,
         status: editStatus,
       });
+      toast.success("Agreement updated successfully!");
       setEditingContract(null);
       fetchData();
     } catch (err) {
-      alert("Failed to update agreement");
+      toast.error(err.response?.data?.error || "Failed to update agreement");
+    } finally {
+      setSubmitting(false);
     }
   }
 
